@@ -26,6 +26,7 @@ import {
   daysUntilDate,
   formatCurrency,
   formatDisplayDate,
+  getNextBillingDateForSub,
   isTaskScheduledForDate,
 } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
@@ -81,11 +82,11 @@ export function TodayScreen() {
   const tasks = useAppStore((s) => s.tasks);
   const todayCompletions = useAppStore((s) => s.todayCompletions);
   const subscriptions = useAppStore((s) => s.subscriptions);
-  const expenses = useAppStore((s) => s.expenses);
+  const debts = useAppStore((s) => s.debts);
   const syncState = useAppStore((s) => s.syncState);
   const triggerSync = useAppStore((s) => s.triggerSync);
   const toggleTaskDoneToday = useAppStore((s) => s.toggleTaskDoneToday);
-  const toggleExpensePaid = useAppStore((s) => s.toggleExpensePaid);
+  const toggleDebtSettled = useAppStore((s) => s.toggleDebtSettled);
 
   const todayTasks = useMemo(
     () =>
@@ -122,29 +123,34 @@ export function TodayScreen() {
     }));
   }, [todayTasks]);
 
-  const upcomingSubs = useMemo(
-    () =>
-      subscriptions
-        .filter((sub) => {
-          if (sub.status !== 'active') return false;
-          const days = daysUntilDate(sub.nextBillingDate);
+  const upcomingSubs = useMemo(() => {
+    const todayIso = getLocalDateString();
+    return subscriptions
+      .map((sub) => ({
+        sub,
+        nextDueIso: getNextBillingDateForSub(sub, todayIso),
+      }))
+      .filter(
+        (item): item is { sub: (typeof subscriptions)[number]; nextDueIso: string } => {
+          if (!item.nextDueIso) return false;
+          const days = daysUntilDate(item.nextDueIso);
           return days >= 0 && days <= 7;
-        })
-        .sort((a, b) => daysUntilDate(a.nextBillingDate) - daysUntilDate(b.nextBillingDate)),
-    [subscriptions]
-  );
+        }
+      )
+      .sort((a, b) => daysUntilDate(a.nextDueIso) - daysUntilDate(b.nextDueIso));
+  }, [subscriptions]);
 
-  // Expense payment alerts: trigger starting 3 days before dueDate (days <= 3, including overdue until paid)
-  const dueExpenseAlerts = useMemo(
+  // Debt settlement alerts: trigger starting 3 days before dueDate (including overdue until settled)
+  const dueDebtAlerts = useMemo(
     () =>
-      expenses
-        .filter((exp) => {
-          if (exp.isPaid || !exp.dueDate) return false;
-          const days = daysUntilDate(exp.dueDate);
+      debts
+        .filter((debt) => {
+          if (debt.isSettled || !debt.dueDate) return false;
+          const days = daysUntilDate(debt.dueDate);
           return days <= 3;
         })
         .sort((a, b) => daysUntilDate(a.dueDate!) - daysUntilDate(b.dueDate!)),
-    [expenses]
+    [debts]
   );
 
   return (
@@ -156,6 +162,7 @@ export function TodayScreen() {
 
       <ScrollView
         className="flex-1"
+        nestedScrollEnabled
         contentContainerClassName="px-4 pt-3.5 pb-24 gap-4 max-w-2xl w-full self-center"
         refreshControl={
           <RefreshControl
@@ -251,6 +258,11 @@ export function TodayScreen() {
             </View>
           ) : (
             <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden">
+              <ScrollView
+                nestedScrollEnabled
+                showsVerticalScrollIndicator
+                style={{ maxHeight: 280 }}
+              >
               {groupedTasks.map((group, groupIdx) => {
                 const SlotIcon = group.meta.Icon;
                 const showGroupHeader =
@@ -348,6 +360,7 @@ export function TodayScreen() {
                   </View>
                 );
               })}
+              </ScrollView>
             </View>
           )}
         </View>
@@ -372,7 +385,12 @@ export function TodayScreen() {
             </View>
 
             <Pressable
-              onPress={() => navigation.navigate('Perbelanjaan', { tab: 'komitmen' })}
+              onPress={() =>
+                navigation.navigate('Kewangan', {
+                  section: 'perbelanjaan',
+                  tab: 'komitmen',
+                })
+              }
               className="flex-row items-center gap-0.5"
             >
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
@@ -390,15 +408,25 @@ export function TodayScreen() {
             </View>
           ) : (
             <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden">
-              {upcomingSubs.map((sub, idx) => {
-                const days = daysUntilDate(sub.nextBillingDate);
+              <ScrollView
+                nestedScrollEnabled
+                showsVerticalScrollIndicator
+                style={{ maxHeight: 240 }}
+              >
+              {upcomingSubs.map(({ sub, nextDueIso }, idx) => {
+                const days = daysUntilDate(nextDueIso);
                 const isToday = days === 0;
                 const isSoon = days > 0 && days <= 2;
 
                 return (
                   <Pressable
                     key={sub.id}
-                    onPress={() => navigation.navigate('Perbelanjaan')}
+                    onPress={() =>
+                      navigation.navigate('Kewangan', {
+                        section: 'perbelanjaan',
+                        tab: 'komitmen',
+                      })
+                    }
                     className={`py-3 px-4 flex-row items-center justify-between gap-3 ${
                       idx > 0
                         ? 'border-t border-black/5 dark:border-white/5'
@@ -437,7 +465,7 @@ export function TodayScreen() {
                             style={{ fontVariant: ['tabular-nums'] }}
                             className="text-[11.5px] font-mono text-zinc-500 dark:text-zinc-500"
                           >
-                            {days} hari · {formatDisplayDate(sub.nextBillingDate)}
+                            {days} hari · {formatDisplayDate(nextDueIso)}
                           </Text>
                         )}
                       </View>
@@ -452,31 +480,36 @@ export function TodayScreen() {
                   </Pressable>
                 );
               })}
+              </ScrollView>
             </View>
           )}
         </View>
 
-        {/* 3b. Amaran Bayaran Perbelanjaan (3 Hari Sebelum) */}
+        {/* 3b. Amaran Hutang (3 Hari Sebelum Tarikh Jangka Bayar) */}
         <View>
           <View className="flex-row items-center justify-between px-0.5 mb-2">
             <View className="flex-row items-center gap-2">
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Alert Bayaran Perbelanjaan (3 Hari)
+                Amaran Hutang (3 Hari)
               </Text>
-              {dueExpenseAlerts.length > 0 ? (
+              {dueDebtAlerts.length > 0 ? (
                 <View className="px-1.5 py-0.5 rounded bg-amber-500/15 dark:bg-amber-500/15">
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
                     className="text-[10px] font-mono font-semibold text-amber-700 dark:text-amber-400"
                   >
-                    {dueExpenseAlerts.length}
+                    {dueDebtAlerts.length}
                   </Text>
                 </View>
               ) : null}
             </View>
 
             <Pressable
-              onPress={() => navigation.navigate('Perbelanjaan', { tab: 'perbelanjaan' })}
+              onPress={() =>
+                navigation.navigate('Kewangan', {
+                  section: 'hutang',
+                })
+              }
               className="flex-row items-center gap-0.5"
             >
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
@@ -486,30 +519,35 @@ export function TodayScreen() {
             </Pressable>
           </View>
 
-          {dueExpenseAlerts.length === 0 ? (
+          {dueDebtAlerts.length === 0 ? (
             <View className="bg-white dark:bg-[#141416] rounded-xl px-4 py-3.5 border border-zinc-200/90 dark:border-[#242428]">
               <Text className="text-xs text-zinc-500 dark:text-zinc-500">
-                Tiada bayaran perbelanjaan tertunggak atau perlu dibayar dalam 3 hari terdekat.
+                Tiada rekod hutang yang menghampiri tarikh jangka bayar dalam 3 hari terdekat.
               </Text>
             </View>
           ) : (
             <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden">
-              {dueExpenseAlerts.map((exp, idx) => {
-                const days = daysUntilDate(exp.dueDate!);
+              <ScrollView
+                nestedScrollEnabled
+                showsVerticalScrollIndicator
+                style={{ maxHeight: 285 }}
+              >
+              {dueDebtAlerts.map((debt, idx) => {
+                const days = daysUntilDate(debt.dueDate!);
                 const isUrgent = days <= 0;
+                const remaining = Math.max(0, debt.amount - debt.paidAmount);
 
                 return (
                   <View
-                    key={exp.id}
+                    key={debt.id}
                     className={`flex-row items-center ${
                       idx > 0
                         ? 'border-t border-black/5 dark:border-white/5'
                         : ''
                     }`}
                   >
-                    {/* Quick Mark-as-Paid Checkbox */}
                     <Pressable
-                      onPress={() => toggleExpensePaid(exp.id)}
+                      onPress={() => toggleDebtSettled(debt.id)}
                       hitSlop={8}
                       className="pl-4 pr-2.5 py-3 justify-center"
                     >
@@ -522,7 +560,10 @@ export function TodayScreen() {
 
                     <Pressable
                       onPress={() =>
-                        navigation.navigate('Perbelanjaan', { tab: 'perbelanjaan' })
+                        navigation.navigate('Kewangan', {
+                          section: 'hutang',
+                          debtTab: debt.debtType === 'given' ? 'memberi' : 'berhutang',
+                        })
                       }
                       className="flex-1 py-3 pr-4 pl-0.5 flex-row items-center justify-between gap-3"
                     >
@@ -532,8 +573,14 @@ export function TodayScreen() {
                             numberOfLines={1}
                             className="text-[13.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                           >
-                            {exp.itemName}
+                            {debt.personName}
                           </Text>
+
+                          <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
+                            <Text className="text-[10px] font-medium text-zinc-600 dark:text-zinc-400">
+                              {debt.debtType === 'given' ? 'Memberi Hutang' : 'Berhutang'}
+                            </Text>
+                          </View>
 
                           <View
                             className={`px-1.5 py-0.5 rounded border ${
@@ -562,8 +609,8 @@ export function TodayScreen() {
                           style={{ fontVariant: ['tabular-nums'] }}
                           className="text-[11.5px] font-mono text-zinc-500 dark:text-zinc-500 mt-0.5"
                         >
-                          {formatDisplayDate(exp.dueDate!)}
-                          {exp.category ? ` · ${exp.category}` : ''}
+                          {formatDisplayDate(debt.dueDate!)}
+                          {debt.title ? ` · ${debt.title}` : ''}
                         </Text>
                       </View>
 
@@ -571,12 +618,13 @@ export function TodayScreen() {
                         style={{ fontVariant: ['tabular-nums'] }}
                         className="text-[13px] font-mono font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
                       >
-                        {formatCurrency(exp.amount, exp.currency)}
+                        {formatCurrency(remaining, debt.currency)}
                       </Text>
                     </Pressable>
                   </View>
                 );
               })}
+              </ScrollView>
             </View>
           )}
         </View>

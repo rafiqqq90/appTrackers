@@ -60,11 +60,14 @@ export function initializeDatabase(): void {
     CREATE TABLE IF NOT EXISTS subscriptions (
       id TEXT PRIMARY KEY NOT NULL,
       user_id TEXT NOT NULL,
+      series_id TEXT,
       service_name TEXT NOT NULL,
       amount REAL NOT NULL,
       currency TEXT NOT NULL DEFAULT 'MYR',
       billing_cycle TEXT NOT NULL DEFAULT 'monthly',
-      next_billing_date TEXT NOT NULL,
+      next_billing_date TEXT NOT NULL DEFAULT '',
+      start_date TEXT,
+      end_date TEXT,
       alert_days_before TEXT NOT NULL DEFAULT '[7,3,1]',
       payment_method TEXT,
       status TEXT NOT NULL DEFAULT 'active',
@@ -87,6 +90,45 @@ export function initializeDatabase(): void {
       due_time TEXT,
       receipt_uri TEXT,
       receipt_name TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT,
+      is_synced INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS incomes (
+      id TEXT PRIMARY KEY NOT NULL,
+      user_id TEXT NOT NULL,
+      source_name TEXT NOT NULL,
+      amount REAL NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'MYR',
+      category TEXT NOT NULL DEFAULT 'Gaji',
+      income_date TEXT NOT NULL,
+      notes TEXT,
+      receipt_uri TEXT,
+      receipt_name TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT,
+      is_synced INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS debts (
+      id TEXT PRIMARY KEY NOT NULL,
+      user_id TEXT NOT NULL,
+      debt_type TEXT NOT NULL DEFAULT 'taken',
+      person_name TEXT NOT NULL,
+      title TEXT,
+      amount REAL NOT NULL,
+      paid_amount REAL NOT NULL DEFAULT 0,
+      currency TEXT NOT NULL DEFAULT 'MYR',
+      debt_date TEXT NOT NULL,
+      due_date TEXT,
+      is_settled INTEGER NOT NULL DEFAULT 0,
+      notes TEXT,
+      receipt_uri TEXT,
+      receipt_name TEXT,
+      history TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       deleted_at TEXT,
@@ -123,6 +165,10 @@ export function initializeDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_subs_sync ON subscriptions(is_synced, deleted_at);
     CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date, user_id);
     CREATE INDEX IF NOT EXISTS idx_expenses_sync ON expenses(is_synced, deleted_at);
+    CREATE INDEX IF NOT EXISTS idx_incomes_date ON incomes(income_date, user_id);
+    CREATE INDEX IF NOT EXISTS idx_incomes_sync ON incomes(is_synced, deleted_at);
+    CREATE INDEX IF NOT EXISTS idx_debts_user ON debts(user_id, debt_type, is_settled);
+    CREATE INDEX IF NOT EXISTS idx_debts_sync ON debts(is_synced, deleted_at);
     CREATE INDEX IF NOT EXISTS idx_diary_date ON diary_entries(entry_date);
     CREATE INDEX IF NOT EXISTS idx_diary_sync ON diary_entries(is_synced, deleted_at);
   `);
@@ -154,6 +200,30 @@ export function initializeDatabase(): void {
 
   try {
     sqlite.execSync(`ALTER TABLE expenses ADD COLUMN due_time TEXT;`);
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    sqlite.execSync(`ALTER TABLE subscriptions ADD COLUMN start_date TEXT;`);
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    sqlite.execSync(`ALTER TABLE subscriptions ADD COLUMN end_date TEXT;`);
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    sqlite.execSync(`ALTER TABLE subscriptions ADD COLUMN series_id TEXT;`);
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    sqlite.execSync(`ALTER TABLE debts ADD COLUMN history TEXT NOT NULL DEFAULT '[]';`);
   } catch {
     // Column already exists
   }

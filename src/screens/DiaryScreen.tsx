@@ -43,6 +43,24 @@ export function DiaryScreen() {
     );
   }, [diaryEntries, query]);
 
+  const groupedEntriesByDate = useMemo(() => {
+    const map = new Map<string, DiaryEntry[]>();
+    for (const entry of filteredEntries) {
+      const list = map.get(entry.entryDate);
+      if (list) {
+        list.push(entry);
+      } else {
+        map.set(entry.entryDate, [entry]);
+      }
+    }
+    return Array.from(map.entries())
+      .sort(([dateA], [dateB]) => dateB.localeCompare(dateA))
+      .map(([dateIso, items]) => ({
+        dateIso,
+        items,
+      }));
+  }, [filteredEntries]);
+
   const openCreateModal = () => {
     setEditingId(null);
     setEntryDate(getLocalDateString());
@@ -131,57 +149,86 @@ export function DiaryScreen() {
             </Text>
           </View>
         ) : (
-          <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden">
-            {filteredEntries.map((entry, idx) => (
-              <Pressable
-                key={entry.id}
-                onPress={() => openEditModal(entry)}
-                className={`py-3.5 px-4 ${
-                  idx > 0
-                    ? 'border-t border-black/5 dark:border-white/5'
-                    : ''
-                }`}
-              >
-                <View className="flex-row items-baseline justify-between gap-2">
-                  <Text
-                    numberOfLines={1}
-                    className="text-[14px] font-medium text-zinc-900 dark:text-[#F4F4F5] flex-1"
-                  >
-                    {entry.title}
-                  </Text>
-                  <Text
-                    style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 shrink-0"
-                  >
-                    {formatDisplayDate(entry.entryDate)}
-                  </Text>
-                </View>
-
-                {entry.content ? (
-                  <Text
-                    numberOfLines={3}
-                    className="text-[12.5px] text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed"
-                  >
-                    {entry.content}
-                  </Text>
-                ) : null}
-
-                {entry.tags.length > 0 ? (
-                  <View className="flex-row flex-wrap gap-1.5 mt-2.5">
-                    {entry.tags.map((tag) => (
-                      <View
-                        key={tag}
-                        className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]"
+          <View className="gap-3">
+            {groupedEntriesByDate.map((group) => {
+              const isToday = group.dateIso === getLocalDateString();
+              return (
+                <View
+                  key={group.dateIso}
+                  className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden"
+                >
+                  {/* Date Card Header */}
+                  <View className="px-4 py-2.5 bg-zinc-50/90 dark:bg-[#101012] border-b border-black/5 dark:border-white/5 flex-row items-center justify-between">
+                    <View className="flex-row items-center gap-2">
+                      <Text
+                        style={{ fontVariant: ['tabular-nums'] }}
+                        className="text-xs font-mono font-semibold text-zinc-800 dark:text-zinc-200"
                       >
-                        <Text className="text-[10.5px] font-mono text-zinc-500 dark:text-zinc-400">
-                          #{tag}
-                        </Text>
-                      </View>
-                    ))}
+                        {formatDisplayDate(group.dateIso)}
+                      </Text>
+                      {isToday ? (
+                        <View className="px-1.5 py-0.5 rounded bg-zinc-900 dark:bg-[#F4F4F5]">
+                          <Text className="text-[10px] font-medium text-white dark:text-[#0A0A0B]">
+                            Hari Ini
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    <Text
+                      style={{ fontVariant: ['tabular-nums'] }}
+                      className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+                    >
+                      {group.items.length} catatan
+                    </Text>
                   </View>
-                ) : null}
-              </Pressable>
-            ))}
+
+                  {/* Entries for this date */}
+                  {group.items.map((entry, idx) => (
+                    <Pressable
+                      key={entry.id}
+                      onPress={() => openEditModal(entry)}
+                      className={`py-3.5 px-4 ${
+                        idx > 0
+                          ? 'border-t border-black/5 dark:border-white/5'
+                          : ''
+                      }`}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        className="text-[14px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                      >
+                        {entry.title}
+                      </Text>
+
+                      {entry.content ? (
+                        <Text
+                          numberOfLines={3}
+                          className="text-[12.5px] text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed"
+                        >
+                          {entry.content}
+                        </Text>
+                      ) : null}
+
+                      {entry.tags.length > 0 ? (
+                        <View className="flex-row flex-wrap gap-1.5 mt-2.5">
+                          {entry.tags.map((tag) => (
+                            <View
+                              key={tag}
+                              className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]"
+                            >
+                              <Text className="text-[10.5px] font-mono text-zinc-500 dark:text-zinc-400">
+                                #{tag}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  ))}
+                </View>
+              );
+            })}
           </View>
         )}
       </ScrollView>
@@ -205,7 +252,7 @@ export function DiaryScreen() {
           <View className="bg-white dark:bg-[#141416] border-t border-zinc-200 dark:border-[#242428] rounded-t-2xl p-5 pb-8">
             <View className="flex-row items-center justify-between mb-4">
               <Text className="text-base font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                {editingId ? 'Sunting Catatan' : 'Catatan Baru'}
+                {editingId ? 'Kemas Kini Catatan' : 'Catatan Baru'}
               </Text>
               <Pressable onPress={() => setModalVisible(false)} className="p-1">
                 <X size={18} color={colors.icon} />

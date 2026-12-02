@@ -31,6 +31,7 @@ interface DatePickerFieldProps {
   placeholder?: string;
   compact?: boolean;
   onClear?: () => void;
+  clearLabel?: string;
 }
 
 function parseIsoParts(iso: string | null): { year: number; month: number; day: number } {
@@ -63,6 +64,7 @@ export function DatePickerField({
   placeholder = 'dd/mm/yyyy',
   compact = false,
   onClear,
+  clearLabel,
 }: DatePickerFieldProps) {
   const { colors } = useThemeColors();
   const [open, setOpen] = useState(false);
@@ -311,7 +313,7 @@ export function DatePickerField({
                     className="px-2.5 py-1.5 rounded-lg bg-red-500/10"
                   >
                     <Text className="text-xs font-medium text-red-600 dark:text-red-400">
-                      Semua Tarikh
+                      {clearLabel ?? (compact ? 'Semua Tarikh' : 'Kosongkan')}
                     </Text>
                   </Pressable>
                 ) : null}

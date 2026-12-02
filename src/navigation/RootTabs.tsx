@@ -5,7 +5,7 @@ import {
   BookOpen,
   CalendarCheck2,
   CheckSquare,
-  CreditCard,
+  Wallet,
 } from 'lucide-react-native';
 import { DiaryScreen } from '../screens/DiaryScreen';
 import { SubscriptionsScreen } from '../screens/SubscriptionsScreen';
@@ -16,7 +16,13 @@ import { useThemeColors } from '../theme/useTheme';
 export type RootTabParamList = {
   'Hari Ini': undefined;
   Tugasan: undefined;
-  Perbelanjaan: { tab?: 'komitmen' | 'perbelanjaan' } | undefined;
+  Kewangan:
+    | {
+        section?: 'pendapatan' | 'perbelanjaan' | 'hutang' | 'analitik';
+        tab?: 'komitmen' | 'perbelanjaan';
+        debtTab?: 'memberi' | 'berhutang';
+      }
+    | undefined;
   Diari: undefined;
 };
 
@@ -80,11 +86,11 @@ export function RootTabs() {
         }}
       />
       <Tab.Screen
-        name="Perbelanjaan"
+        name="Kewangan"
         component={SubscriptionsScreen}
         options={{
           tabBarIcon: ({ focused }) => (
-            <CreditCard
+            <Wallet
               color={focused ? colors.tabActiveIcon : colors.icon}
               size={19}
               strokeWidth={1.8}

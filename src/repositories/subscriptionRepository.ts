@@ -19,14 +19,30 @@ function mapSubscriptionRow(
     alertDaysBefore = [7, 3, 1];
   }
 
+  const resolvedStart =
+    row.start_date && row.start_date.trim()
+      ? row.start_date.trim()
+      : row.next_billing_date && row.next_billing_date.trim()
+      ? row.next_billing_date.trim()
+      : null;
+
+  const resolvedEnd =
+    row.end_date && row.end_date.trim() ? row.end_date.trim() : null;
+
+  const resolvedSeriesId =
+    row.series_id && row.series_id.trim() ? row.series_id.trim() : row.id;
+
   return {
     id: row.id,
     userId: row.user_id,
+    seriesId: resolvedSeriesId,
     serviceName: row.service_name,
     amount: row.amount,
     currency: row.currency,
     billingCycle: row.billing_cycle as BillingCycle,
-    nextBillingDate: row.next_billing_date,
+    startDate: resolvedStart,
+    endDate: resolvedEnd,
+    nextBillingDate: resolvedStart,
     alertDaysBefore,
     paymentMethod: row.payment_method,
     status: row.status as SubscriptionStatus,
@@ -39,21 +55,28 @@ function mapSubscriptionRow(
 
 export interface CreateSubscriptionInput {
   userId: string;
+  seriesId?: string | null;
   serviceName: string;
   amount: number;
   currency?: string;
   billingCycle: BillingCycle;
-  nextBillingDate: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  nextBillingDate?: string | null;
   alertDaysBefore?: number[];
   paymentMethod?: string | null;
+  status?: SubscriptionStatus;
 }
 
 export interface UpdateSubscriptionInput {
+  seriesId?: string | null;
   serviceName: string;
   amount: number;
   currency?: string;
   billingCycle: BillingCycle;
-  nextBillingDate: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  nextBillingDate?: string | null;
   alertDaysBefore?: number[];
   paymentMethod?: string | null;
   status?: SubscriptionStatus;
@@ -67,7 +90,7 @@ export const subscriptionRepository = {
       .where(
         and(eq(subscriptions.user_id, userId), isNull(subscriptions.deleted_at))
       )
-      .orderBy(asc(subscriptions.next_billing_date))
+      .orderBy(asc(subscriptions.created_at))
       .all();
 
     return rows.map(mapSubscriptionRow);
@@ -76,21 +99,28 @@ export const subscriptionRepository = {
   create(input: CreateSubscriptionInput): Subscription {
     const now = nowIsoUtc();
     const id = generateId();
+    const seriesId = input.seriesId?.trim() || id;
     const alertDays = input.alertDaysBefore ?? [7, 3, 1];
     const currency = input.currency ?? 'MYR';
+    const startDate = input.startDate?.trim() || input.nextBillingDate?.trim() || null;
+    const endDate = input.endDate?.trim() || null;
+    const status: SubscriptionStatus = input.status ?? 'active';
 
     db.insert(subscriptions)
       .values({
         id,
         user_id: input.userId,
+        series_id: seriesId,
         service_name: input.serviceName.trim(),
         amount: input.amount,
         currency,
         billing_cycle: input.billingCycle,
-        next_billing_date: input.nextBillingDate,
+        next_billing_date: startDate ?? '',
+        start_date: startDate,
+        end_date: endDate,
         alert_days_before: JSON.stringify(alertDays),
         payment_method: input.paymentMethod?.trim() || null,
-        status: 'active',
+        status,
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -101,14 +131,17 @@ export const subscriptionRepository = {
     return {
       id,
       userId: input.userId,
+      seriesId,
       serviceName: input.serviceName.trim(),
       amount: input.amount,
       currency,
       billingCycle: input.billingCycle,
-      nextBillingDate: input.nextBillingDate,
+      startDate,
+      endDate,
+      nextBillingDate: startDate,
       alertDaysBefore: alertDays,
       paymentMethod: input.paymentMethod?.trim() || null,
-      status: 'active',
+      status,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -118,13 +151,21 @@ export const subscriptionRepository = {
 
   update(id: string, input: UpdateSubscriptionInput): void {
     const now = nowIsoUtc();
+    const startDate = input.startDate?.trim() || input.nextBillingDate?.trim() || null;
+    const endDate = input.endDate?.trim() || null;
+
     db.update(subscriptions)
       .set({
+        ...(input.seriesId !== undefined
+          ? { series_id: input.seriesId?.trim() || id }
+          : {}),
         service_name: input.serviceName.trim(),
         amount: input.amount,
         currency: input.currency ?? 'MYR',
         billing_cycle: input.billingCycle,
-        next_billing_date: input.nextBillingDate,
+        next_billing_date: startDate ?? '',
+        start_date: startDate,
+        end_date: endDate,
         alert_days_before: JSON.stringify(input.alertDaysBefore ?? [7, 3, 1]),
         payment_method: input.paymentMethod?.trim() || null,
         status: input.status ?? 'active',

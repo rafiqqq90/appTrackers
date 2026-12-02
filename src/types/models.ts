@@ -6,6 +6,8 @@ export type BillingCycle = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 
 export type SubscriptionStatus = 'active' | 'paused' | 'cancelled';
 
+export type DebtType = 'given' | 'taken';
+
 export type DiaryMood = 'productive' | 'happy' | 'calm' | 'tired';
 
 export type SyncState = 'synced' | 'syncing' | 'offline';
@@ -60,12 +62,18 @@ export interface TaskCompletion {
 export interface Subscription {
   id: string;
   userId: string;
+  /** Groups historical & forward-updated versions of the same commitment */
+  seriesId: string | null;
   serviceName: string;
   amount: number;
   currency: string;
   billingCycle: BillingCycle;
-  /** YYYY-MM-DD */
-  nextBillingDate: string;
+  /** Optional start billing date YYYY-MM-DD (null = sentiasa ada) */
+  startDate: string | null;
+  /** Optional end billing date YYYY-MM-DD (null = berterusan / tiada tamat) */
+  endDate: string | null;
+  /** Legacy / next billing date YYYY-MM-DD or null */
+  nextBillingDate: string | null;
   alertDaysBefore: number[];
   paymentMethod: string | null;
   status: SubscriptionStatus;
@@ -92,6 +100,63 @@ export interface Expense {
   dueTime: string | null;
   receiptUri: string | null;
   receiptName: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  isSynced: boolean;
+}
+
+export interface Income {
+  id: string;
+  userId: string;
+  sourceName: string;
+  amount: number;
+  currency: string;
+  category: string;
+  /** YYYY-MM-DD */
+  incomeDate: string;
+  notes: string | null;
+  receiptUri: string | null;
+  receiptName: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  isSynced: boolean;
+}
+
+export interface DebtHistoryEntry {
+  id: string;
+  /** ISO timestamp */
+  createdAt: string;
+  /** 'amount' = perubahan jumlah hutang, 'payment' = perubahan jumlah sudah dibayar */
+  field: 'amount' | 'payment';
+  previousValue: number;
+  newValue: number;
+  /** newValue - previousValue (+ penambahan, - pengurangan) */
+  delta: number;
+  /** Optional note/reason for the update */
+  note?: string | null;
+}
+
+export interface Debt {
+  id: string;
+  userId: string;
+  /** 'given' = Memberi Hutang, 'taken' = Berhutang */
+  debtType: DebtType;
+  personName: string;
+  title: string | null;
+  amount: number;
+  paidAmount: number;
+  currency: string;
+  /** YYYY-MM-DD */
+  debtDate: string;
+  /** Optional target settlement date YYYY-MM-DD */
+  dueDate: string | null;
+  isSettled: boolean;
+  notes: string | null;
+  receiptUri: string | null;
+  receiptName: string | null;
+  history: DebtHistoryEntry[];
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

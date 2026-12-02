@@ -46,9 +46,7 @@ export function ProgressRing({ progress, size = 34 }: ProgressRingProps) {
             strokeWidth={pieRadius * 2}
             strokeDasharray={`${circumference} ${circumference}`}
             strokeDashoffset={strokeDashoffset}
-            rotation={-90}
-            originX={center}
-            originY={center}
+            transform={`rotate(-90 ${center} ${center})`}
           />
         ) : null}
       </Svg>

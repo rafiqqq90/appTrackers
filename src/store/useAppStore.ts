@@ -7,10 +7,20 @@ import {
   type UpdateDiaryInput,
 } from '../repositories/diaryRepository';
 import {
+  debtRepository,
+  type CreateDebtInput,
+  type UpdateDebtInput,
+} from '../repositories/debtRepository';
+import {
   expenseRepository,
   type CreateExpenseInput,
   type UpdateExpenseInput,
 } from '../repositories/expenseRepository';
+import {
+  incomeRepository,
+  type CreateIncomeInput,
+  type UpdateIncomeInput,
+} from '../repositories/incomeRepository';
 import {
   subscriptionRepository,
   type CreateSubscriptionInput,
@@ -28,8 +38,11 @@ import {
 } from '../repositories/taskRepository';
 import { syncService } from '../services/syncService';
 import type {
+  Debt,
+  DebtHistoryEntry,
   DiaryEntry,
   Expense,
+  Income,
   Subscription,
   SyncState,
   Task,
@@ -53,6 +66,8 @@ interface AppStoreState {
   todayCompletions: TaskCompletion[];
   subscriptions: Subscription[];
   expenses: Expense[];
+  incomes: Income[];
+  debts: Debt[];
   diaryEntries: DiaryEntry[];
 
   bootstrap: () => void;
@@ -79,6 +94,16 @@ interface AppStoreState {
   toggleExpensePaid: (id: string) => void;
   deleteExpense: (id: string) => void;
 
+  addIncome: (input: Omit<CreateIncomeInput, 'userId'>) => void;
+  updateIncome: (id: string, input: UpdateIncomeInput) => void;
+  deleteIncome: (id: string) => void;
+
+  addDebt: (input: Omit<CreateDebtInput, 'userId'>) => void;
+  updateDebt: (id: string, input: UpdateDebtInput) => void;
+  updateDebtHistory: (id: string, history: DebtHistoryEntry[]) => void;
+  toggleDebtSettled: (id: string) => void;
+  deleteDebt: (id: string) => void;
+
   addDiaryEntry: (input: Omit<CreateDiaryInput, 'userId'>) => void;
   updateDiaryEntry: (id: string, input: UpdateDiaryInput) => void;
   deleteDiaryEntry: (id: string) => void;
@@ -96,6 +121,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   todayCompletions: [],
   subscriptions: [],
   expenses: [],
+  incomes: [],
+  debts: [],
   diaryEntries: [],
 
   bootstrap: () => {
@@ -113,6 +140,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       todayCompletions: taskRepository.getCompletionsForDate(userId, today),
       subscriptions: subscriptionRepository.getAll(userId),
       expenses: expenseRepository.getAll(userId),
+      incomes: incomeRepository.getAll(userId),
+      debts: debtRepository.getAll(userId),
       diaryEntries: diaryRepository.getAll(userId),
     });
   },
@@ -243,6 +272,56 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   deleteExpense: (id) => {
     expenseRepository.softDelete(id);
+    get().refreshAll();
+    if (get().isOnline) void get().triggerSync();
+  },
+
+  addIncome: (input) => {
+    const { userId, isOnline } = get();
+    incomeRepository.create({ ...input, userId });
+    get().refreshAll();
+    if (isOnline) void get().triggerSync();
+  },
+
+  updateIncome: (id, input) => {
+    incomeRepository.update(id, input);
+    get().refreshAll();
+    if (get().isOnline) void get().triggerSync();
+  },
+
+  deleteIncome: (id) => {
+    incomeRepository.softDelete(id);
+    get().refreshAll();
+    if (get().isOnline) void get().triggerSync();
+  },
+
+  addDebt: (input) => {
+    const { userId, isOnline } = get();
+    debtRepository.create({ ...input, userId });
+    get().refreshAll();
+    if (isOnline) void get().triggerSync();
+  },
+
+  updateDebt: (id, input) => {
+    debtRepository.update(id, input);
+    get().refreshAll();
+    if (get().isOnline) void get().triggerSync();
+  },
+
+  updateDebtHistory: (id, history) => {
+    debtRepository.updateHistory(id, history);
+    get().refreshAll();
+    if (get().isOnline) void get().triggerSync();
+  },
+
+  toggleDebtSettled: (id) => {
+    debtRepository.toggleSettled(id);
+    get().refreshAll();
+    if (get().isOnline) void get().triggerSync();
+  },
+
+  deleteDebt: (id) => {
+    debtRepository.softDelete(id);
     get().refreshAll();
     if (get().isOnline) void get().triggerSync();
   },

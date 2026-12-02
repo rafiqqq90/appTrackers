@@ -60,11 +60,14 @@ export const taskCompletions = sqliteTable('task_completions', {
 export const subscriptions = sqliteTable('subscriptions', {
   id: text('id').primaryKey(),
   user_id: text('user_id').notNull(),
+  series_id: text('series_id'),
   service_name: text('service_name').notNull(),
   amount: real('amount').notNull(),
   currency: text('currency').notNull().default('MYR'),
   billing_cycle: text('billing_cycle').notNull().default('monthly'),
-  next_billing_date: text('next_billing_date').notNull(),
+  next_billing_date: text('next_billing_date').notNull().default(''),
+  start_date: text('start_date'),
+  end_date: text('end_date'),
   alert_days_before: text('alert_days_before').notNull().default('[7,3,1]'),
   payment_method: text('payment_method'),
   status: text('status').notNull().default('active'),
@@ -90,6 +93,51 @@ export const expenses = sqliteTable('expenses', {
   due_time: text('due_time'),
   receipt_uri: text('receipt_uri'),
   receipt_name: text('receipt_name'),
+  created_at: text('created_at').notNull(),
+  updated_at: text('updated_at').notNull(),
+  deleted_at: text('deleted_at'),
+  is_synced: integer('is_synced').notNull().default(0),
+});
+
+/**
+ * 3c. Jadual incomes (Senarai Pendapatan)
+ */
+export const incomes = sqliteTable('incomes', {
+  id: text('id').primaryKey(),
+  user_id: text('user_id').notNull(),
+  source_name: text('source_name').notNull(),
+  amount: real('amount').notNull(),
+  currency: text('currency').notNull().default('MYR'),
+  category: text('category').notNull().default('Gaji'),
+  income_date: text('income_date').notNull(),
+  notes: text('notes'),
+  receipt_uri: text('receipt_uri'),
+  receipt_name: text('receipt_name'),
+  created_at: text('created_at').notNull(),
+  updated_at: text('updated_at').notNull(),
+  deleted_at: text('deleted_at'),
+  is_synced: integer('is_synced').notNull().default(0),
+});
+
+/**
+ * 3d. Jadual debts (Memberi Hutang & Berhutang)
+ */
+export const debts = sqliteTable('debts', {
+  id: text('id').primaryKey(),
+  user_id: text('user_id').notNull(),
+  debt_type: text('debt_type').notNull().default('taken'), // 'given' | 'taken'
+  person_name: text('person_name').notNull(),
+  title: text('title'),
+  amount: real('amount').notNull(),
+  paid_amount: real('paid_amount').notNull().default(0),
+  currency: text('currency').notNull().default('MYR'),
+  debt_date: text('debt_date').notNull(),
+  due_date: text('due_date'),
+  is_settled: integer('is_settled').notNull().default(0),
+  notes: text('notes'),
+  receipt_uri: text('receipt_uri'),
+  receipt_name: text('receipt_name'),
+  history: text('history').notNull().default('[]'),
   created_at: text('created_at').notNull(),
   updated_at: text('updated_at').notNull(),
   deleted_at: text('deleted_at'),
