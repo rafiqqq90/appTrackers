@@ -7,7 +7,11 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.rafiqqq90.apptracker",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Akses galeri diperlukan untuk memuat naik gambar resit dan bukti pembayaran."
+      }
     },
     "android": {
       "adaptiveIcon": {
