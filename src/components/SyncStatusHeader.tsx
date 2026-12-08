@@ -31,6 +31,7 @@ import {
   type DriveFileMeta,
 } from '../services/googleDriveService';
 import { useAppStore } from '../store/useAppStore';
+import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 import { formatDisplayDateTime } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
@@ -44,6 +45,7 @@ type BackupTab = 'drive' | 'file';
 
 export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
   const { colors } = useThemeColors();
+  const { iconSm } = useResponsive();
   const taskFolders = useAppStore((s) => s.taskFolders);
   const tasks = useAppStore((s) => s.tasks);
   const subscriptions = useAppStore((s) => s.subscriptions);
@@ -316,18 +318,18 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
 
   return (
     <>
-      <View className="relative z-40 flex-row items-center justify-between px-4 py-3 bg-[#F7F7F8]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md border-b border-zinc-200/80 dark:border-[#242428]">
+      <View className="relative z-40 flex-row items-center justify-between px-4 md:px-6 py-3 md:py-3.5 bg-[#F7F7F8]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md border-b border-zinc-200/80 dark:border-[#242428]">
         <View className="flex-row items-baseline gap-2.5 flex-1 pr-3 min-w-0">
           <Text
             numberOfLines={1}
-            className="text-[17px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5]"
+            className="text-[18px] md:text-[20px] lg:text-[22px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5]"
           >
             {title}
           </Text>
           {subtitle ? (
             <Text
               numberOfLines={1}
-              className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-500 shrink"
+              className="text-xs md:text-[13px] font-mono tabular-nums text-zinc-500 dark:text-zinc-500 shrink"
             >
               {subtitle}
             </Text>
@@ -338,14 +340,14 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
           onPress={handleOpenModal}
           accessibilityRole="button"
           accessibilityLabel="Backup dan Pulih Data"
-          className="flex-row items-center gap-1.5 px-2.5 h-7 rounded-lg border border-zinc-200 dark:border-[#242428] bg-white dark:bg-[#141416]"
+          className="flex-row items-center gap-1.5 px-3 md:px-3.5 h-8 md:h-9 rounded-lg border border-zinc-200 dark:border-[#242428] bg-white dark:bg-[#141416]"
         >
           <Cloud
-            size={13}
+            size={iconSm}
             color={isSessionValid ? colors.success : colors.iconStrong}
             strokeWidth={1.9}
           />
-          <Text className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
+          <Text className="text-xs md:text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
             Backup
           </Text>
         </Pressable>

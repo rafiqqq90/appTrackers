@@ -22,6 +22,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { DailyTaskHeatmap } from '../components/DailyTaskHeatmap';
 import { DraggableFolderList } from '../components/DraggableFolderList';
 import { FormModal } from '../components/FormModal';
@@ -35,6 +36,7 @@ import {
   formatMonthlyDays,
 } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
+import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
 const RECURRENCE_OPTIONS: { value: RecurrenceType; label: string }[] = [
@@ -71,6 +73,7 @@ function getTaskRecurrenceLabel(task: Task): string {
 
 export function TasksScreen() {
   const { isDark, colors } = useThemeColors();
+  const { fabIcon, fabBottom, iconSm } = useResponsive();
   const taskFolders = useAppStore((s) => s.taskFolders);
   const tasks = useAppStore((s) => s.tasks);
   const todayCompletions = useAppStore((s) => s.todayCompletions);
@@ -150,6 +153,13 @@ export function TasksScreen() {
   const [folderModalVisible, setFolderModalVisible] = useState(false);
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
   const [folderName, setFolderName] = useState('');
+
+  // Delete Confirmation State
+  const [pendingDelete, setPendingDelete] = useState<{
+    type: 'folder' | 'task';
+    title: string;
+    message: string;
+  } | null>(null);
 
   // Task Modal State
   const [taskModalVisible, setTaskModalVisible] = useState(false);
@@ -468,11 +478,11 @@ export function TasksScreen() {
         className="flex-1"
         scrollEnabled={!isDraggingFolder}
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="px-4 pt-3.5 pb-28 gap-4 max-w-2xl w-full self-center"
+        contentContainerClassName="px-4 md:px-6 pt-3.5 pb-28 gap-4 max-w-2xl md:max-w-3xl lg:max-w-4xl w-full self-center"
       >
         {/* Search Bar: Cari Tugasan & Folder */}
-        <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-3 h-10 gap-2">
-          <Search size={15} color={colors.icon} strokeWidth={1.8} />
+        <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-3.5 h-10 md:h-11 gap-2">
+          <Search size={iconSm} color={colors.icon} strokeWidth={1.8} />
           <TextInput
             placeholderTextColor={colors.placeholder}
             value={searchQuery}
@@ -549,7 +559,7 @@ export function TasksScreen() {
               <View className="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A30] items-center justify-center mb-2.5">
                 <Search size={17} color={colors.iconStrong} />
               </View>
-              <Text className="text-[13.5px] font-medium text-zinc-800 dark:text-zinc-200">
+              <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-800 dark:text-zinc-200">
                 Tiada hasil carian
               </Text>
               <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
@@ -597,7 +607,7 @@ export function TasksScreen() {
                             <View className="flex-1 min-w-0">
                               <Text
                                 numberOfLines={1}
-                                className="text-[13.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                                className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                               >
                                 {folder.name}
                               </Text>
@@ -692,7 +702,7 @@ export function TasksScreen() {
                               <View className="flex-row items-center gap-2 flex-wrap">
                                 <Text
                                   numberOfLines={1}
-                                  className={`text-[13.5px] font-medium ${
+                                  className={`text-[14px] md:text-[14.5px] lg:text-[15px] font-medium ${
                                     isDone
                                       ? 'line-through text-zinc-400 dark:text-zinc-500'
                                       : 'text-zinc-900 dark:text-[#F4F4F5]'
@@ -776,7 +786,7 @@ export function TasksScreen() {
                   <View className="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/20 items-center justify-center mb-2.5">
                     <Check size={18} color={colors.success} />
                   </View>
-                  <Text className="text-[13.5px] font-medium text-zinc-800 dark:text-zinc-200">
+                  <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-800 dark:text-zinc-200">
                     Semua tugasan sudah selesai
                   </Text>
                   <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
@@ -816,7 +826,7 @@ export function TasksScreen() {
                             <View className="flex-row items-center gap-2 flex-wrap">
                               <Text
                                 numberOfLines={1}
-                                className="text-[13.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                                className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                               >
                                 {task.title}
                               </Text>
@@ -916,7 +926,7 @@ export function TasksScreen() {
                             <View className="flex-row items-center gap-2 flex-wrap">
                               <Text
                                 numberOfLines={1}
-                                className="text-[13.5px] font-medium line-through text-zinc-400 dark:text-zinc-500"
+                                className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium line-through text-zinc-400 dark:text-zinc-500"
                               >
                                 {task.title}
                               </Text>
@@ -1055,7 +1065,7 @@ export function TasksScreen() {
                               <View className="flex-row items-center gap-2 flex-wrap">
                                 <Text
                                   numberOfLines={1}
-                                  className={`text-[13.5px] font-medium ${
+                                  className={`text-[14px] md:text-[14.5px] lg:text-[15px] font-medium ${
                                     isDone
                                       ? 'line-through text-zinc-400 dark:text-zinc-500'
                                       : 'text-zinc-900 dark:text-[#F4F4F5]'
@@ -1139,7 +1149,7 @@ export function TasksScreen() {
                           <Folder size={16} color={colors.iconStrong} strokeWidth={1.8} />
                           <Text
                             numberOfLines={1}
-                            className="text-[13.5px] font-medium text-zinc-900 dark:text-[#F4F4F5] flex-1"
+                            className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5] flex-1"
                           >
                             {folder.name}
                           </Text>
@@ -1180,7 +1190,7 @@ export function TasksScreen() {
 
               {currentFolderTasks.length === 0 ? (
                 <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center">
-                  <Text className="text-[13.5px] font-medium text-zinc-800 dark:text-zinc-200">
+                  <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-800 dark:text-zinc-200">
                     Belum ada tugasan dalam folder ini
                   </Text>
                   <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
@@ -1233,7 +1243,7 @@ export function TasksScreen() {
                             <View className="flex-row items-center gap-2 flex-wrap">
                               <Text
                                 numberOfLines={1}
-                                className={`text-[13.5px] font-medium ${
+                                className={`text-[14px] md:text-[14.5px] lg:text-[15px] font-medium ${
                                   isDone
                                     ? 'line-through text-zinc-400 dark:text-zinc-500'
                                     : 'text-zinc-900 dark:text-[#F4F4F5]'
@@ -1299,7 +1309,10 @@ export function TasksScreen() {
       ) : null}
 
       {/* Expandable Floating Action Button (works on both Root & Subfolders) */}
-      <View className="absolute bottom-[88px] right-4 items-end gap-2.5">
+      <View
+        style={{ bottom: fabBottom }}
+        className="absolute right-4 md:right-7 lg:right-8 items-end gap-2.5"
+      >
         {fabMounted ? (
           <>
             <Animated.View
@@ -1381,7 +1394,7 @@ export function TasksScreen() {
 
         <Pressable
           onPress={() => setFabExpanded((prev) => !prev)}
-          className="w-11 h-11 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
+          className="w-12 h-12 md:w-13 md:h-13 lg:w-14 lg:h-14 rounded-2xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
         >
           <Animated.View
             style={{
@@ -1395,7 +1408,7 @@ export function TasksScreen() {
               ],
             }}
           >
-            <Plus size={20} color={fabIconColor} />
+            <Plus size={fabIcon} color={fabIconColor} />
           </Animated.View>
         </Pressable>
       </View>
@@ -1411,6 +1424,17 @@ export function TasksScreen() {
             : 'Folder Baru'
         }
         onClose={() => setFolderModalVisible(false)}
+        onDelete={
+          editingFolderId
+            ? () =>
+                setPendingDelete({
+                  type: 'folder',
+                  title: 'Padam Folder & Isinya?',
+                  message: `Folder "${folderName.trim() || 'ini'}" bersama semua subfolder dan tugasan di dalamnya akan dipadam. Adakah anda pasti?`,
+                })
+            : undefined
+        }
+        deleteLabel="Padam Folder"
         scrollable={false}
       >
             <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
@@ -1424,28 +1448,14 @@ export function TasksScreen() {
               className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13.5px] text-zinc-900 dark:text-[#F4F4F5] mb-5"
             />
 
-            <View className="gap-2">
-              <Pressable
-                onPress={handleSaveFolder}
-                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-              >
-                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
-                  {editingFolderId ? 'Kemaskini Folder' : 'Simpan Folder'}
-                </Text>
-              </Pressable>
-
-              {editingFolderId ? (
-                <Pressable
-                  onPress={handleDeleteFolder}
-                  className="bg-red-500/10 border border-red-500/20 rounded-lg py-2.5 flex-row items-center justify-center gap-1.5"
-                >
-                  <Trash2 size={14} color={colors.danger} />
-                  <Text className="text-red-600 dark:text-red-400 font-medium text-[13px]">
-                    Padam Folder &amp; Isinya
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
+            <Pressable
+              onPress={handleSaveFolder}
+              className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
+            >
+              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
+                Simpan
+              </Text>
+            </Pressable>
       </FormModal>
 
       {/* Modal Tambah / Kemas Kini Tugasan */}
@@ -1453,6 +1463,17 @@ export function TasksScreen() {
         visible={taskModalVisible}
         title={editingTaskId ? 'Kemas Kini Tugasan' : 'Tugasan Baru'}
         onClose={() => setTaskModalVisible(false)}
+        onDelete={
+          editingTaskId
+            ? () =>
+                setPendingDelete({
+                  type: 'task',
+                  title: 'Padam Tugasan?',
+                  message: `Tugasan "${title.trim() || 'ini'}" akan dipadam. Adakah anda pasti?`,
+                })
+            : undefined
+        }
+        deleteLabel="Padam Tugasan"
       >
             <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
               Nama Tugasan
@@ -1613,33 +1634,32 @@ export function TasksScreen() {
               />
             ) : null}
 
-            <View className="gap-2">
-              <Pressable
-                onPress={handleSaveTask}
-                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-              >
-                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
-                  {editingTaskId ? 'Kemaskini Tugasan' : 'Simpan Tugasan'}
-                </Text>
-              </Pressable>
-
-              {editingTaskId ? (
-                <Pressable
-                  onPress={() => {
-                    deleteTask(editingTaskId);
-                    setEditingTaskId(null);
-                    setTaskModalVisible(false);
-                  }}
-                  className="bg-red-500/10 border border-red-500/20 rounded-lg py-2.5 flex-row items-center justify-center gap-1.5"
-                >
-                  <Trash2 size={14} color={colors.danger} />
-                  <Text className="text-red-600 dark:text-red-400 font-medium text-[13px]">
-                    Padam Tugasan
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
+            <Pressable
+              onPress={handleSaveTask}
+              className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
+            >
+              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
+                Simpan
+              </Text>
+            </Pressable>
       </FormModal>
+
+      <ConfirmDeleteModal
+        visible={Boolean(pendingDelete)}
+        title={pendingDelete?.title ?? 'Sahkan Padam'}
+        message={pendingDelete?.message ?? ''}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete?.type === 'folder') {
+            handleDeleteFolder();
+          } else if (pendingDelete?.type === 'task' && editingTaskId) {
+            deleteTask(editingTaskId);
+            setEditingTaskId(null);
+            setTaskModalVisible(false);
+          }
+          setPendingDelete(null);
+        }}
+      />
     </SafeAreaView>
   );
 }

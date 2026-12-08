@@ -29,6 +29,7 @@ import {
   Upload,
   X,
 } from 'lucide-react-native';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { DatePickerField } from '../components/DatePickerField';
 import { DateRange, DateRangePickerField } from '../components/DateRangePickerField';
 import { FinanceAnalyticsView } from '../components/FinanceAnalyticsView';
@@ -58,6 +59,7 @@ import {
   isSubscriptionExpired,
 } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
+import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
 type ActiveSection = 'pendapatan' | 'perbelanjaan' | 'hutang' | 'analitik';
@@ -150,6 +152,7 @@ async function compressWebImageUri(uri: string): Promise<string> {
 
 export function SubscriptionsScreen() {
   const { isDark, colors } = useThemeColors();
+  const { fabIcon, fabBottom } = useResponsive();
   const route = useRoute<any>();
 
   // Store state & actions
@@ -282,6 +285,13 @@ export function SubscriptionsScreen() {
     uri: string;
     title: string;
     date: string;
+  } | null>(null);
+
+  // --- Shared Delete Confirmation State ---
+  const [pendingDelete, setPendingDelete] = useState<{
+    title: string;
+    message: string;
+    onConfirm: () => void;
   } | null>(null);
 
   // ================= FILTERED DATA & KPI CALCULATIONS =================
@@ -1071,7 +1081,7 @@ export function SubscriptionsScreen() {
 
       <ScrollView
         className="flex-1"
-        contentContainerClassName="px-4 pt-3.5 pb-28 gap-3.5 max-w-2xl w-full self-center"
+        contentContainerClassName="px-4 md:px-6 pt-3.5 pb-28 gap-3.5 max-w-2xl md:max-w-3xl lg:max-w-4xl w-full self-center"
       >
         {/* 1. Top-Level 4-Tab Switcher: Pendapatan | Perbelanjaan | Hutang | Analitik */}
         <View className="flex-row p-1 rounded-xl bg-zinc-200/75 dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428]">
@@ -1197,7 +1207,7 @@ export function SubscriptionsScreen() {
 
               <Text
                 style={{ fontVariant: ['tabular-nums'] }}
-                className="text-[19px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+                className="text-[19px] md:text-[21px] lg:text-[23px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
               >
                 {formatCurrency(monthlyTotal + expenseMetrics.filteredTotal)}
               </Text>
@@ -1342,7 +1352,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] font-semibold font-mono text-emerald-600 dark:text-emerald-400 mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-emerald-600 dark:text-emerald-400 mt-1"
                 >
                   {formatCurrency(incomeMetrics.filteredTotal)}
                 </Text>
@@ -1356,7 +1366,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-1"
                 >
                   {formatCurrency(incomeMetrics.monthTotal)}
                 </Text>
@@ -1477,7 +1487,7 @@ export function SubscriptionsScreen() {
                               <View className="flex-row items-center gap-2 flex-wrap">
                                 <Text
                                   numberOfLines={1}
-                                  className="text-[13.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                                  className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                                 >
                                   {inc.sourceName}
                                 </Text>
@@ -1555,7 +1565,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className={`text-[17px] font-semibold font-mono mt-1 ${
+                  className={`text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono mt-1 ${
                     activeDebtTab === 'memberi'
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : debtMetrics.remainingTotal > 0
@@ -1577,7 +1587,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] font-semibold font-mono text-zinc-600 dark:text-zinc-300 mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-600 dark:text-zinc-300 mt-1"
                 >
                   {formatCurrency(debtMetrics.grossTotal)}
                 </Text>
@@ -1687,7 +1697,7 @@ export function SubscriptionsScreen() {
                             <View className="flex-row items-center gap-2 flex-wrap">
                               <Text
                                 numberOfLines={1}
-                                className={`text-[13.5px] font-medium ${
+                                className={`text-[14px] md:text-[14.5px] lg:text-[15px] font-medium ${
                                   debt.isSettled
                                     ? 'line-through text-zinc-400 dark:text-zinc-500'
                                     : 'text-zinc-900 dark:text-[#F4F4F5]'
@@ -1838,7 +1848,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-1"
                 >
                   {formatCurrency(monthlyTotal)}
                 </Text>
@@ -1852,7 +1862,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] font-semibold font-mono text-zinc-600 dark:text-zinc-300 mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-600 dark:text-zinc-300 mt-1"
                 >
                   {formatCurrency(yearlyTotal)}
                 </Text>
@@ -1932,7 +1942,7 @@ export function SubscriptionsScreen() {
                             <View className="flex-row items-center gap-2 flex-wrap">
                               <Text
                                 numberOfLines={1}
-                                className="text-[13.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                                className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                               >
                                 {sub.serviceName}
                               </Text>
@@ -2098,7 +2108,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-1"
                 >
                   {formatCurrency(expenseMetrics.filteredTotal)}
                 </Text>
@@ -2112,7 +2122,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] font-semibold font-mono text-zinc-600 dark:text-zinc-300 mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-600 dark:text-zinc-300 mt-1"
                 >
                   {formatCurrency(expenseMetrics.monthTotal)}
                 </Text>
@@ -2233,7 +2243,7 @@ export function SubscriptionsScreen() {
                               <View className="flex-row items-center gap-2 flex-wrap">
                                 <Text
                                   numberOfLines={1}
-                                  className="text-[13.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                                  className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                                 >
                                   {exp.itemName}
                                 </Text>
@@ -2288,9 +2298,10 @@ export function SubscriptionsScreen() {
       {activeSection !== 'analitik' ? (
         <Pressable
           onPress={handlePressFab}
-          className="absolute bottom-[88px] right-4 w-11 h-11 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
+          style={{ bottom: fabBottom }}
+          className="absolute right-4 md:right-7 lg:right-8 w-12 h-12 md:w-13 md:h-13 lg:w-14 lg:h-14 rounded-2xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
         >
-          <Plus size={20} color={fabIconColor} />
+          <Plus size={fabIcon} color={fabIconColor} />
         </Pressable>
       ) : null}
 
@@ -2299,6 +2310,21 @@ export function SubscriptionsScreen() {
         visible={incModalVisible}
         title={editingIncId ? 'Kemas Kini Pendapatan' : 'Rekod Pendapatan Baru'}
         onClose={() => setIncModalVisible(false)}
+        onDelete={
+          editingIncId
+            ? () =>
+                setPendingDelete({
+                  title: 'Padam Rekod Pendapatan?',
+                  message: `Rekod pendapatan "${sourceName.trim() || 'ini'}" akan dipadam. Adakah anda pasti?`,
+                  onConfirm: () => {
+                    deleteIncome(editingIncId);
+                    setEditingIncId(null);
+                    setIncModalVisible(false);
+                  },
+                })
+            : undefined
+        }
+        deleteLabel="Padam Pendapatan"
       >
               {/* 1. Sumber Pendapatan */}
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
@@ -2460,32 +2486,14 @@ export function SubscriptionsScreen() {
                 </Pressable>
               )}
 
-              <View className="gap-2">
-                <Pressable
-                  onPress={handleSaveInc}
-                  className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-                >
-                  <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
-                    {editingIncId ? 'Kemaskini Pendapatan' : 'Simpan Pendapatan'}
-                  </Text>
-                </Pressable>
-
-                {editingIncId ? (
-                  <Pressable
-                    onPress={() => {
-                      deleteIncome(editingIncId);
-                      setEditingIncId(null);
-                      setIncModalVisible(false);
-                    }}
-                    className="bg-red-500/10 border border-red-500/20 rounded-lg py-2.5 flex-row items-center justify-center gap-1.5"
-                  >
-                    <Trash2 size={14} color={colors.danger} />
-                    <Text className="text-red-600 dark:text-red-400 font-medium text-[13px]">
-                      Padam Pendapatan
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
+              <Pressable
+                onPress={handleSaveInc}
+                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
+              >
+                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
+                  Simpan
+                </Text>
+              </Pressable>
       </FormModal>
 
       {/* ================= MODAL 1: TAMBAH / KEMAS KINI KOMITMEN ================= */}
@@ -2493,6 +2501,21 @@ export function SubscriptionsScreen() {
         visible={subModalVisible}
         title={editingSubId ? 'Kemas Kini Komitmen' : 'Komitmen Baru'}
         onClose={() => setSubModalVisible(false)}
+        onDelete={
+          editingSubId
+            ? () =>
+                setPendingDelete({
+                  title: 'Padam Komitmen?',
+                  message: `Rekod komitmen "${serviceName.trim() || 'ini'}" akan dipadam. Adakah anda pasti?`,
+                  onConfirm: () => {
+                    deleteSubscription(editingSubId);
+                    setEditingSubId(null);
+                    setSubModalVisible(false);
+                  },
+                })
+            : undefined
+        }
+        deleteLabel="Padam Komitmen"
       >
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                 Nama Komitmen
@@ -2716,36 +2739,14 @@ export function SubscriptionsScreen() {
                 </View>
               ) : null}
 
-              <View className="gap-2">
-                <Pressable
-                  onPress={handleSaveSub}
-                  className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-                >
-                  <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
-                    {editingSubId
-                      ? subEditMode === 'forward'
-                        ? 'Kemaskini Ke Hadapan'
-                        : 'Edit Semua Sekali'
-                      : 'Simpan Komitmen'}
-                  </Text>
-                </Pressable>
-
-                {editingSubId ? (
-                  <Pressable
-                    onPress={() => {
-                      deleteSubscription(editingSubId);
-                      setEditingSubId(null);
-                      setSubModalVisible(false);
-                    }}
-                    className="bg-red-500/10 border border-red-500/20 rounded-lg py-2.5 flex-row items-center justify-center gap-1.5"
-                  >
-                    <Trash2 size={14} color={colors.danger} />
-                    <Text className="text-red-600 dark:text-red-400 font-medium text-[13px]">
-                      Padam Komitmen
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
+              <Pressable
+                onPress={handleSaveSub}
+                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
+              >
+                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
+                  Simpan
+                </Text>
+              </Pressable>
       </FormModal>
 
       {/* ================= MODAL PENGESAHAN: EDIT SEMUA SEKALI ================= */}
@@ -2806,6 +2807,21 @@ export function SubscriptionsScreen() {
         visible={expModalVisible}
         title={editingExpId ? 'Kemas Kini Perbelanjaan' : 'Rekod Perbelanjaan Baru'}
         onClose={() => setExpModalVisible(false)}
+        onDelete={
+          editingExpId
+            ? () =>
+                setPendingDelete({
+                  title: 'Padam Perbelanjaan?',
+                  message: `Rekod perbelanjaan "${itemName.trim() || 'ini'}" akan dipadam. Adakah anda pasti?`,
+                  onConfirm: () => {
+                    deleteExpense(editingExpId);
+                    setEditingExpId(null);
+                    setExpModalVisible(false);
+                  },
+                })
+            : undefined
+        }
+        deleteLabel="Padam Perbelanjaan"
       >
               {/* 1. Item Apa */}
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
@@ -2955,32 +2971,14 @@ export function SubscriptionsScreen() {
                 </Pressable>
               )}
 
-              <View className="gap-2">
-                <Pressable
-                  onPress={handleSaveExp}
-                  className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-                >
-                  <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
-                    {editingExpId ? 'Kemaskini Perbelanjaan' : 'Simpan Perbelanjaan'}
-                  </Text>
-                </Pressable>
-
-                {editingExpId ? (
-                  <Pressable
-                    onPress={() => {
-                      deleteExpense(editingExpId);
-                      setEditingExpId(null);
-                      setExpModalVisible(false);
-                    }}
-                    className="bg-red-500/10 border border-red-500/20 rounded-lg py-2.5 flex-row items-center justify-center gap-1.5"
-                  >
-                    <Trash2 size={14} color={colors.danger} />
-                    <Text className="text-red-600 dark:text-red-400 font-medium text-[13px]">
-                      Padam Perbelanjaan
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
+              <Pressable
+                onPress={handleSaveExp}
+                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
+              >
+                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
+                  Simpan
+                </Text>
+              </Pressable>
       </FormModal>
 
       {/* ================= MODAL 3: TAMBAH / KEMAS KINI HUTANG ================= */}
@@ -2996,6 +2994,21 @@ export function SubscriptionsScreen() {
             : 'Rekod Berhutang'
         }
         onClose={() => setDebtModalVisible(false)}
+        onDelete={
+          editingDebtId
+            ? () =>
+                setPendingDelete({
+                  title: 'Padam Rekod Hutang?',
+                  message: `Rekod hutang "${personName.trim() || 'ini'}" akan dipadam. Adakah anda pasti?`,
+                  onConfirm: () => {
+                    deleteDebt(editingDebtId);
+                    setEditingDebtId(null);
+                    setDebtModalVisible(false);
+                  },
+                })
+            : undefined
+        }
+        deleteLabel="Padam Hutang"
       >
               {/* 1. Tarikh */}
               <View className="mb-3">
@@ -3485,11 +3498,17 @@ export function SubscriptionsScreen() {
                               </Pressable>
 
                               <Pressable
-                                onPress={() => handleDeleteHistoryEntry(entry.id)}
+                                onPress={() =>
+                                  setPendingDelete({
+                                    title: 'Padam Sejarah Kemaskini?',
+                                    message: `Rekod sejarah "${label} (${deltaText})" akan dipadam. Adakah anda pasti?`,
+                                    onConfirm: () => handleDeleteHistoryEntry(entry.id),
+                                  })
+                                }
                                 hitSlop={6}
-                                className="p-1.5 rounded-lg bg-red-500/10"
+                                className="p-1.5 rounded-lg bg-red-600 active:bg-red-700"
                               >
-                                <Trash2 size={12} color={colors.danger} />
+                                <Trash2 size={12} color="#FFFFFF" />
                               </Pressable>
                             </View>
                           </View>
@@ -3500,33 +3519,26 @@ export function SubscriptionsScreen() {
                 </View>
               ) : null}
 
-              <View className="gap-2">
-                <Pressable
-                  onPress={handleSaveDebt}
-                  className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-                >
-                  <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
-                    {editingDebtId ? 'Kemaskini Rekod Hutang' : 'Simpan Rekod Hutang'}
-                  </Text>
-                </Pressable>
-
-                {editingDebtId ? (
-                  <Pressable
-                    onPress={() => {
-                      deleteDebt(editingDebtId);
-                      setEditingDebtId(null);
-                      setDebtModalVisible(false);
-                    }}
-                    className="bg-red-500/10 border border-red-500/20 rounded-lg py-2.5 flex-row items-center justify-center gap-1.5"
-                  >
-                    <Trash2 size={14} color={colors.danger} />
-                    <Text className="text-red-600 dark:text-red-400 font-medium text-[13px]">
-                      Padam Rekod Hutang
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
+              <Pressable
+                onPress={handleSaveDebt}
+                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
+              >
+                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
+                  Simpan
+                </Text>
+              </Pressable>
       </FormModal>
+
+      <ConfirmDeleteModal
+        visible={Boolean(pendingDelete)}
+        title={pendingDelete?.title ?? 'Sahkan Padam'}
+        message={pendingDelete?.message ?? ''}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          pendingDelete?.onConfirm();
+          setPendingDelete(null);
+        }}
+      />
 
       {/* ================= MODAL 3: PRATONTON GAMBAR RESIT / SLIP ================= */}
       <Modal

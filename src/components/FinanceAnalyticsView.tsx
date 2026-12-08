@@ -303,7 +303,7 @@ export function FinanceAnalyticsView({
 
         <Text
           style={{ fontVariant: ['tabular-nums'] }}
-          className={`text-xl font-bold font-mono mt-1 ${
+          className={`text-xl md:text-2xl lg:text-[26px] font-bold font-mono mt-1 ${
             netBalance >= 0
               ? 'text-emerald-600 dark:text-emerald-400'
               : 'text-red-600 dark:text-red-400'
@@ -354,7 +354,7 @@ export function FinanceAnalyticsView({
       {/* 3. Donut Chart Card: Pecahan Komitmen & Perbelanjaan */}
       <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl p-4">
         <View className="flex-row items-center justify-between gap-2 mb-3">
-          <Text className="text-[13px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+          <Text className="text-[13.5px] md:text-[14.5px] lg:text-[15px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
             Carta Pecahan Belanja
           </Text>
 
@@ -512,7 +512,7 @@ export function FinanceAnalyticsView({
       {/* 4. 6-Month Bar Chart Card: Pendapatan vs Komitmen + Perbelanjaan */}
       <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl p-4">
         <View className="flex-row items-center justify-between mb-2">
-          <Text className="text-[13px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+          <Text className="text-[13.5px] md:text-[14.5px] lg:text-[15px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
             Trend 6 Bulan
           </Text>
 

@@ -32,6 +32,7 @@ import {
   isTaskScheduledForDate,
 } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
+import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
 type RecurrenceGroupKey = 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'once';
@@ -77,6 +78,7 @@ const RECURRENCE_GROUP_ORDER: RecurrenceGroupKey[] = [
 
 export function TodayScreen() {
   const { colors } = useThemeColors();
+  const { progressRingSize, iconMd } = useResponsive();
   const navigation = useNavigation<any>();
   const tasks = useAppStore((s) => s.tasks);
   const todayCompletions = useAppStore((s) => s.todayCompletions);
@@ -179,7 +181,7 @@ export function TodayScreen() {
       <ScrollView
         className="flex-1"
         nestedScrollEnabled
-        contentContainerClassName="px-4 pt-3.5 pb-24 gap-4 max-w-2xl w-full self-center"
+        contentContainerClassName="px-4 md:px-6 pt-3.5 pb-24 gap-4 max-w-2xl md:max-w-3xl lg:max-w-4xl w-full self-center"
         refreshControl={
           <RefreshControl
             refreshing={syncState === 'syncing'}
@@ -192,7 +194,7 @@ export function TodayScreen() {
         <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-4 py-3.5">
           <View className="flex-row items-center justify-between gap-3">
             <View className="flex-row items-center gap-3 flex-1 min-w-0">
-              <ProgressRing progress={progressRatio} size={34} />
+              <ProgressRing progress={progressRatio} size={progressRingSize} />
 
               <View className="flex-1 min-w-0">
                 <View className="flex-row items-center gap-2">
@@ -211,7 +213,7 @@ export function TodayScreen() {
 
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+                  className="text-[16px] md:text-[18px] lg:text-[19px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
                 >
                   {completedCount}
                   <Text className="text-zinc-400 dark:text-zinc-500">
@@ -265,7 +267,7 @@ export function TodayScreen() {
 
           {groupedTasks.length === 0 ? (
             <View className="bg-white dark:bg-[#141416] rounded-xl px-4 py-5 border border-zinc-200/90 dark:border-[#242428] items-center">
-              <Text className="text-[13.5px] font-medium text-zinc-700 dark:text-zinc-300">
+              <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-700 dark:text-zinc-300">
                 {todayTasks.length > 0
                   ? 'Semua tugasan hari ini sudah selesai'
                   : 'Tiada tugasan dijadualkan hari ini'}
@@ -343,7 +345,7 @@ export function TodayScreen() {
                               <View className="flex-row items-center gap-1.5 flex-wrap">
                                 <Text
                                   numberOfLines={1}
-                                  className={`text-[13.5px] font-medium ${
+                                  className={`text-[14px] md:text-[14.5px] lg:text-[15px] font-medium ${
                                     isDone
                                       ? 'line-through text-zinc-400 dark:text-zinc-500'
                                       : 'text-zinc-900 dark:text-[#F4F4F5]'
@@ -398,14 +400,14 @@ export function TodayScreen() {
           )}
         </View>
 
-        {/* 3. Amaran Komitmen (7 Hari) — Neutral Surface + 6px Status Dots */}
-        <View>
-          <View className="flex-row items-center justify-between px-0.5 mb-2">
-            <View className="flex-row items-center gap-2">
-              <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Amaran Komitmen (7 Hari)
-              </Text>
-              {upcomingSubs.length > 0 ? (
+        {/* 3. Amaran Komitmen (7 Hari) — Hidden until there are upcoming bills */}
+        {upcomingSubs.length > 0 ? (
+          <View>
+            <View className="flex-row items-center justify-between px-0.5 mb-2">
+              <View className="flex-row items-center gap-2">
+                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  Amaran Komitmen (7 Hari)
+                </Text>
                 <View className="px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-[#1C1C1F]">
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
@@ -414,32 +416,24 @@ export function TodayScreen() {
                     {upcomingSubs.length}
                   </Text>
                 </View>
-              ) : null}
+              </View>
+
+              <Pressable
+                onPress={() =>
+                  navigation.navigate('Kewangan', {
+                    section: 'perbelanjaan',
+                    tab: 'komitmen',
+                  })
+                }
+                className="flex-row items-center gap-0.5"
+              >
+                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  Lihat Semua
+                </Text>
+                <ChevronRight size={13} color={colors.icon} />
+              </Pressable>
             </View>
 
-            <Pressable
-              onPress={() =>
-                navigation.navigate('Kewangan', {
-                  section: 'perbelanjaan',
-                  tab: 'komitmen',
-                })
-              }
-              className="flex-row items-center gap-0.5"
-            >
-              <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Lihat Semua
-              </Text>
-              <ChevronRight size={13} color={colors.icon} />
-            </Pressable>
-          </View>
-
-          {upcomingSubs.length === 0 ? (
-            <View className="bg-white dark:bg-[#141416] rounded-xl px-4 py-3.5 border border-zinc-200/90 dark:border-[#242428]">
-              <Text className="text-xs text-zinc-500 dark:text-zinc-500">
-                Tiada potongan bil dalam tempoh 7 hari terdekat.
-              </Text>
-            </View>
-          ) : (
             <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden">
               <ScrollView
                 nestedScrollEnabled
@@ -476,7 +470,7 @@ export function TodayScreen() {
                       <View className="flex-row items-center gap-2 flex-wrap flex-1 min-w-0">
                         <Text
                           numberOfLines={1}
-                          className="text-[13.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                          className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                         >
                           {sub.serviceName}
                         </Text>
@@ -515,17 +509,17 @@ export function TodayScreen() {
               })}
               </ScrollView>
             </View>
-          )}
-        </View>
+          </View>
+        ) : null}
 
-        {/* 3b. Amaran Hutang (3 Hari Sebelum Tarikh Jangka Bayar) */}
-        <View>
-          <View className="flex-row items-center justify-between px-0.5 mb-2">
-            <View className="flex-row items-center gap-2">
-              <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Amaran Hutang (3 Hari)
-              </Text>
-              {dueDebtAlerts.length > 0 ? (
+        {/* 3b. Amaran Hutang (3 Hari Sebelum Tarikh Jangka Bayar) — Hidden until there are due debts */}
+        {dueDebtAlerts.length > 0 ? (
+          <View>
+            <View className="flex-row items-center justify-between px-0.5 mb-2">
+              <View className="flex-row items-center gap-2">
+                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  Amaran Hutang (3 Hari)
+                </Text>
                 <View className="px-1.5 py-0.5 rounded bg-amber-500/15 dark:bg-amber-500/15">
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
@@ -534,31 +528,23 @@ export function TodayScreen() {
                     {dueDebtAlerts.length}
                   </Text>
                 </View>
-              ) : null}
+              </View>
+
+              <Pressable
+                onPress={() =>
+                  navigation.navigate('Kewangan', {
+                    section: 'hutang',
+                  })
+                }
+                className="flex-row items-center gap-0.5"
+              >
+                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  Lihat Semua
+                </Text>
+                <ChevronRight size={13} color={colors.icon} />
+              </Pressable>
             </View>
 
-            <Pressable
-              onPress={() =>
-                navigation.navigate('Kewangan', {
-                  section: 'hutang',
-                })
-              }
-              className="flex-row items-center gap-0.5"
-            >
-              <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Lihat Semua
-              </Text>
-              <ChevronRight size={13} color={colors.icon} />
-            </Pressable>
-          </View>
-
-          {dueDebtAlerts.length === 0 ? (
-            <View className="bg-white dark:bg-[#141416] rounded-xl px-4 py-3.5 border border-zinc-200/90 dark:border-[#242428]">
-              <Text className="text-xs text-zinc-500 dark:text-zinc-500">
-                Tiada rekod hutang yang menghampiri tarikh jangka bayar dalam 3 hari terdekat.
-              </Text>
-            </View>
-          ) : (
             <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden">
               <ScrollView
                 nestedScrollEnabled
@@ -604,7 +590,7 @@ export function TodayScreen() {
                         <View className="flex-row items-center gap-2 flex-wrap">
                           <Text
                             numberOfLines={1}
-                            className="text-[13.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                            className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                           >
                             {debt.personName}
                           </Text>
@@ -659,8 +645,8 @@ export function TodayScreen() {
               })}
               </ScrollView>
             </View>
-          )}
-        </View>
+          </View>
+        ) : null}
 
         {/* 4. Pintasan Diari — Compact Neutral Row */}
         <Pressable
@@ -668,11 +654,11 @@ export function TodayScreen() {
           className="bg-white dark:bg-[#141416] rounded-xl py-3 px-4 border border-zinc-200/90 dark:border-[#242428] flex-row items-center justify-between gap-3"
         >
           <View className="flex-row items-center gap-3 flex-1 min-w-0">
-            <View className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30] items-center justify-center shrink-0">
-              <BookOpen size={15} color={colors.iconStrong} strokeWidth={1.8} />
+            <View className="w-9 h-9 md:w-10 md:h-10 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30] items-center justify-center shrink-0">
+              <BookOpen size={iconMd} color={colors.iconStrong} strokeWidth={1.8} />
             </View>
             <View className="flex-1 min-w-0">
-              <Text className="text-[13.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]">
+              <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]">
                 Tulis Diari Hari Ini
               </Text>
               <Text

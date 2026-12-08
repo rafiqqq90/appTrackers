@@ -199,8 +199,8 @@ export function DateRangePickerField({
       <View
         className={`border border-zinc-200 dark:border-[#242428] rounded-lg flex-row items-center justify-between ${
           compact
-            ? 'px-2.5 h-8 bg-white dark:bg-[#141416]'
-            : 'px-3 py-2.5 bg-zinc-50 dark:bg-[#101012]'
+            ? 'px-3 h-9 md:h-10 bg-white dark:bg-[#141416]'
+            : 'px-3 py-2.5 md:py-3 bg-zinc-50 dark:bg-[#101012]'
         }`}
       >
         <Pressable

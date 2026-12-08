@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Plus, Search, Trash2, X } from 'lucide-react-native';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { DatePickerField } from '../components/DatePickerField';
 import { FormModal } from '../components/FormModal';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
@@ -15,10 +16,12 @@ import { useAppStore } from '../store/useAppStore';
 import type { DiaryEntry } from '../types/models';
 import { formatDisplayDate } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
+import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
 export function DiaryScreen() {
   const { isDark, colors } = useThemeColors();
+  const { fabIcon, fabBottom, iconSm } = useResponsive();
   const diaryEntries = useAppStore((s) => s.diaryEntries);
   const addDiaryEntry = useAppStore((s) => s.addDiaryEntry);
   const updateDiaryEntry = useAppStore((s) => s.updateDiaryEntry);
@@ -26,6 +29,7 @@ export function DiaryScreen() {
 
   const [query, setQuery] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
+  const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [entryDate, setEntryDate] = useState(getLocalDateString());
   const [title, setTitle] = useState('');
@@ -117,9 +121,9 @@ export function DiaryScreen() {
         subtitle={`${diaryEntries.length} catatan`}
       />
 
-      <View className="px-4 pt-3 pb-1 max-w-2xl w-full self-center">
-        <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-lg px-3 h-9">
-          <Search size={14} color={colors.icon} strokeWidth={1.8} />
+      <View className="px-4 md:px-6 pt-3 pb-1 max-w-2xl md:max-w-3xl lg:max-w-4xl w-full self-center">
+        <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-3.5 h-10 md:h-11">
+          <Search size={iconSm} color={colors.icon} strokeWidth={1.8} />
           <TextInput
             placeholderTextColor={colors.placeholder}
             value={query}
@@ -137,11 +141,11 @@ export function DiaryScreen() {
 
       <ScrollView
         className="flex-1"
-        contentContainerClassName="px-4 pt-2.5 pb-28 gap-3 max-w-2xl w-full self-center"
+        contentContainerClassName="px-4 md:px-6 pt-2.5 pb-28 gap-3 max-w-2xl md:max-w-3xl lg:max-w-4xl w-full self-center"
       >
         {filteredEntries.length === 0 ? (
           <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center mt-2">
-            <Text className="text-[14px] font-medium text-zinc-800 dark:text-zinc-200">
+            <Text className="text-[14px] md:text-[15px] lg:text-[15.5px] font-medium text-zinc-800 dark:text-zinc-200">
               {query ? 'Tiada catatan sepadan' : 'Belum ada catatan diari'}
             </Text>
             <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
@@ -196,7 +200,7 @@ export function DiaryScreen() {
                     >
                       <Text
                         numberOfLines={1}
-                        className="text-[14px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                        className="text-[14px] md:text-[15px] lg:text-[15.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                       >
                         {entry.title}
                       </Text>
@@ -236,9 +240,10 @@ export function DiaryScreen() {
       {/* Minimalist FAB */}
       <Pressable
         onPress={openCreateModal}
-        className="absolute bottom-[88px] right-4 w-11 h-11 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
+        style={{ bottom: fabBottom }}
+        className="absolute right-4 md:right-7 lg:right-8 w-12 h-12 md:w-13 md:h-13 lg:w-14 lg:h-14 rounded-2xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
       >
-        <Plus size={20} color={fabIconColor} />
+        <Plus size={fabIcon} color={fabIconColor} />
       </Pressable>
 
       {/* Modal Tambah / Kemas Kini Catatan */}
@@ -246,6 +251,8 @@ export function DiaryScreen() {
         visible={modalVisible}
         title={editingId ? 'Kemas Kini Catatan' : 'Catatan Baru'}
         onClose={() => setModalVisible(false)}
+        onDelete={editingId ? () => setConfirmDeleteVisible(true) : undefined}
+        deleteLabel="Padam Catatan"
       >
             <View className="flex-row gap-3 mb-3">
               <View className="flex-1">
@@ -294,33 +301,30 @@ export function DiaryScreen() {
               className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13.5px] text-zinc-900 dark:text-[#F4F4F5] mb-5"
             />
 
-            <View className="gap-2">
-              <Pressable
-                onPress={handleSave}
-                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-              >
-                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
-                  {editingId ? 'Kemaskini Catatan' : 'Simpan Catatan'}
-                </Text>
-              </Pressable>
-
-              {editingId ? (
-                <Pressable
-                  onPress={() => {
-                    deleteDiaryEntry(editingId);
-                    setEditingId(null);
-                    setModalVisible(false);
-                  }}
-                  className="bg-red-500/10 border border-red-500/20 rounded-lg py-2.5 flex-row items-center justify-center gap-1.5"
-                >
-                  <Trash2 size={14} color={colors.danger} />
-                  <Text className="text-red-600 dark:text-red-400 font-medium text-[13px]">
-                    Padam Catatan
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
+            <Pressable
+              onPress={handleSave}
+              className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
+            >
+              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
+                Simpan
+              </Text>
+            </Pressable>
       </FormModal>
+
+      <ConfirmDeleteModal
+        visible={confirmDeleteVisible}
+        title="Padam Catatan Diari?"
+        message={`Catatan "${title.trim() || 'ini'}" akan dipadam secara kekal. Adakah anda pasti?`}
+        onCancel={() => setConfirmDeleteVisible(false)}
+        onConfirm={() => {
+          if (editingId) {
+            deleteDiaryEntry(editingId);
+          }
+          setConfirmDeleteVisible(false);
+          setEditingId(null);
+          setModalVisible(false);
+        }}
+      />
     </SafeAreaView>
   );
 }

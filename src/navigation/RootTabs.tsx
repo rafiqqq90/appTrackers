@@ -24,6 +24,7 @@ import { DiaryScreen } from '../screens/DiaryScreen';
 import { SubscriptionsScreen } from '../screens/SubscriptionsScreen';
 import { TasksScreen } from '../screens/TasksScreen';
 import { TodayScreen } from '../screens/TodayScreen';
+import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
 export type RootTabParamList = {
@@ -45,6 +46,112 @@ const BAR_PADDING = 6;
 const WIDE_BREAKPOINT = 768;
 
 /**
+ * Playful spring bounce + micro-wiggle animation whenever a navbar item is pressed/focused.
+ */
+function AnimatedNavIcon({
+  focused,
+  triggerCount,
+  children,
+}: {
+  focused: boolean;
+  triggerCount: number;
+  children: React.ReactNode;
+}) {
+  const scale = useRef(new Animated.Value(focused ? 1.04 : 1)).current;
+  const translateY = useRef(new Animated.Value(0)).current;
+  const rotate = useRef(new Animated.Value(0)).current;
+  const prevFocusedRef = useRef(focused);
+  const prevTriggerRef = useRef(triggerCount);
+
+  useEffect(() => {
+    const justFocused = focused && !prevFocusedRef.current;
+    const retapped = triggerCount !== prevTriggerRef.current;
+    prevFocusedRef.current = focused;
+    prevTriggerRef.current = triggerCount;
+
+    if (justFocused || retapped) {
+      scale.setValue(0.86);
+      translateY.setValue(1);
+      rotate.setValue(0);
+
+      Animated.parallel([
+        Animated.sequence([
+          Animated.spring(scale, {
+            toValue: 1.24,
+            friction: 5,
+            tension: 260,
+            useNativeDriver: true,
+          }),
+          Animated.spring(scale, {
+            toValue: focused ? 1.05 : 1,
+            friction: 6,
+            tension: 180,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(translateY, {
+            toValue: -3,
+            duration: 95,
+            useNativeDriver: true,
+          }),
+          Animated.spring(translateY, {
+            toValue: 0,
+            friction: 5,
+            tension: 180,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(rotate, {
+            toValue: -1,
+            duration: 65,
+            useNativeDriver: true,
+          }),
+          Animated.timing(rotate, {
+            toValue: 1,
+            duration: 85,
+            useNativeDriver: true,
+          }),
+          Animated.spring(rotate, {
+            toValue: 0,
+            friction: 6,
+            tension: 200,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start();
+    } else if (!focused) {
+      Animated.spring(scale, {
+        toValue: 1,
+        friction: 7,
+        tension: 160,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [focused, triggerCount, scale, translateY, rotate]);
+
+  return (
+    <Animated.View
+      style={{
+        transform: [
+          { translateY },
+          { scale },
+          {
+            rotate: rotate.interpolate({
+              inputRange: [-1, 0, 1],
+              outputRange: ['-9deg', '0deg', '7deg'],
+            }),
+          },
+        ],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+/**
  * Standard clean left sidebar for Tablet & Desktop (width >= 768px)
  * with 3-line Menu icon to collapse/expand. Non-glass solid design.
  */
@@ -59,13 +166,22 @@ function SidebarTabBar({
   onToggleCollapse: () => void;
 }) {
   const { isDark, colors } = useThemeColors();
+  const { isDesktop, iconMd, navIcon } = useResponsive();
   const insets = useSafeAreaInsets();
+  const [tapTicks, setTapTicks] = useState<Record<string, number>>({});
+  const sidebarWidth = collapsed
+    ? isDesktop
+      ? 74
+      : 68
+    : isDesktop
+    ? 248
+    : 220;
 
   return (
     <View
       style={{
-        width: collapsed ? 68 : 224,
-        paddingTop: Math.max(insets.top, 14),
+        width: sidebarWidth,
+        paddingTop: Math.max(insets.top, 16),
         paddingBottom: Math.max(insets.bottom, 16),
       }}
       className="h-full bg-white dark:bg-[#101012] border-r border-zinc-200/90 dark:border-[#242428] px-3 justify-between"
@@ -80,7 +196,7 @@ function SidebarTabBar({
           {!collapsed ? (
             <Text
               numberOfLines={1}
-              className="text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5]"
+              className="text-[16px] lg:text-[17px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5]"
             >
               appTracker
             </Text>
@@ -91,9 +207,9 @@ function SidebarTabBar({
             accessibilityRole="button"
             accessibilityLabel={collapsed ? 'Buka sidebar' : 'Kecilkan sidebar'}
             hitSlop={8}
-            className="w-9 h-9 rounded-lg bg-zinc-100 dark:bg-[#18181C] border border-zinc-200/80 dark:border-[#242428] items-center justify-center"
+            className="w-9 h-9 lg:w-10 lg:h-10 rounded-lg bg-zinc-100 dark:bg-[#18181C] border border-zinc-200/80 dark:border-[#242428] items-center justify-center"
           >
-            <Menu size={17} color={colors.iconStrong} strokeWidth={1.9} />
+            <Menu size={iconMd} color={colors.iconStrong} strokeWidth={1.9} />
           </Pressable>
         </View>
 
@@ -108,6 +224,10 @@ function SidebarTabBar({
             const isFocused = state.index === index;
 
             const onPress = () => {
+              setTapTicks((prev) => ({
+                ...prev,
+                [route.key]: (prev[route.key] ?? 0) + 1,
+              }));
               const event = navigation.emit({
                 type: 'tabPress',
                 target: route.key,
@@ -127,28 +247,33 @@ function SidebarTabBar({
                 onPress={onPress}
                 className={`rounded-xl flex-row items-center ${
                   collapsed
-                    ? 'h-11 justify-center px-0'
-                    : 'py-2.5 px-3 gap-3'
+                    ? 'h-11 lg:h-12 justify-center px-0'
+                    : 'py-2.5 lg:py-3 px-3 lg:px-3.5 gap-3'
                 } ${
                   isFocused
                     ? 'bg-zinc-900 dark:bg-[#F4F4F5]'
                     : 'bg-transparent hover:bg-zinc-100 dark:hover:bg-[#18181C]'
                 }`}
               >
-                {options.tabBarIcon?.({
-                  focused: isFocused,
-                  color: isFocused
-                    ? isDark
-                      ? '#0A0A0B'
-                      : '#FFFFFF'
-                    : colors.icon,
-                  size: 18,
-                })}
+                <AnimatedNavIcon
+                  focused={isFocused}
+                  triggerCount={tapTicks[route.key] ?? 0}
+                >
+                  {options.tabBarIcon?.({
+                    focused: isFocused,
+                    color: isFocused
+                      ? isDark
+                        ? '#0A0A0B'
+                        : '#FFFFFF'
+                      : colors.icon,
+                    size: navIcon,
+                  })}
+                </AnimatedNavIcon>
 
                 {!collapsed ? (
                   <Text
                     numberOfLines={1}
-                    className={`text-[13px] ${
+                    className={`text-[13.5px] lg:text-[14px] ${
                       isFocused
                         ? 'font-semibold text-white dark:text-[#0A0A0B]'
                         : 'font-medium text-zinc-600 dark:text-zinc-400'
@@ -179,6 +304,7 @@ function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const [innerWidth, setInnerWidth] = useState(0);
   const [isHolding, setIsHolding] = useState(false);
   const [dragHoverIndex, setDragHoverIndex] = useState<number | null>(null);
+  const [tapTicks, setTapTicks] = useState<Record<string, number>>({});
 
   const barInnerRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const barLeftRef = useRef(0);
@@ -329,6 +455,12 @@ function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
           ]).start();
 
           const targetRoute = routesRef.current[targetIdx];
+          if (targetRoute) {
+            setTapTicks((prev) => ({
+              ...prev,
+              [targetRoute.key]: (prev[targetRoute.key] ?? 0) + 1,
+            }));
+          }
           if (targetRoute && targetIdx !== activeIndexRef.current) {
             const event = navigation.emit({
               type: 'tabPress',
@@ -483,11 +615,16 @@ function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
                 pointerEvents="none"
                 className="flex-1 py-2 px-1 items-center justify-center gap-0.5"
               >
-                {options.tabBarIcon?.({
-                  focused: isHighlighted,
-                  color: isHighlighted ? colors.tabActiveIcon : colors.icon,
-                  size: 19,
-                })}
+                <AnimatedNavIcon
+                  focused={isHighlighted}
+                  triggerCount={tapTicks[route.key] ?? 0}
+                >
+                  {options.tabBarIcon?.({
+                    focused: isHighlighted,
+                    color: isHighlighted ? colors.tabActiveIcon : colors.icon,
+                    size: 19,
+                  })}
+                </AnimatedNavIcon>
                 <Text
                   numberOfLines={1}
                   style={{
