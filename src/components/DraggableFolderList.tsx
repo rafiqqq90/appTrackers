@@ -14,6 +14,7 @@ import {
   GripVertical,
 } from 'lucide-react-native';
 import type { TaskFolder } from '../types/models';
+import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
 const GAP = 10;
@@ -50,11 +51,19 @@ export function DraggableFolderList({
   onDragActiveChange,
 }: DraggableFolderListProps) {
   const { isDark, colors } = useThemeColors();
+  const { isPhone } = useResponsive();
+  const columns = isPhone ? 1 : 4;
 
   const [ordered, setOrdered] = useState<TaskFolder[]>(folders);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
 
   const rowHeightRef = useRef<number>(DEFAULT_ROW_HEIGHT);
+  const colWidthRef = useRef<number>(200);
+  const columnsRef = useRef<number>(columns);
+  columnsRef.current = columns;
+
+  const dragTranslateX = useRef(new Animated.Value(0)).current;
   const dragTranslateY = useRef(new Animated.Value(0)).current;
 
   // Mutable refs for gesture tracking without stale closures
@@ -76,6 +85,15 @@ export function DraggableFolderList({
     }
   }, [folders, draggingId]);
 
+  const cardWidth =
+    columns > 1 && containerWidth > 0
+      ? Math.floor((containerWidth - GAP * (columns - 1)) / columns)
+      : undefined;
+
+  if (cardWidth && cardWidth > 40) {
+    colWidthRef.current = cardWidth;
+  }
+
   const setDraggingState = (id: string | null) => {
     setDraggingId(id);
     onDragChangeRef.current?.(Boolean(id));
@@ -90,14 +108,22 @@ export function DraggableFolderList({
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+            className="text-[11px] text-zinc-400 dark:text-zinc-500"
           >
             {ordered.length}
           </Text>
         </View>
       </View>
 
-      <View style={styles.listGap}>
+      <View
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
+          if (w > 0 && Math.abs(w - containerWidth) > 1) {
+            setContainerWidth(w);
+          }
+        }}
+        style={columns > 1 ? styles.gridWrap : styles.listGap}
+      >
         {ordered.map((folder, index) => {
           const isDragging = draggingId === folder.id;
           const counts = getCounts(folder.id);
@@ -112,6 +138,11 @@ export function DraggableFolderList({
               isDragging={isDragging}
               isDark={isDark}
               colors={colors}
+              columns={columns}
+              cardWidth={cardWidth}
+              columnsRef={columnsRef}
+              colWidthRef={colWidthRef}
+              dragTranslateX={dragTranslateX}
               dragTranslateY={dragTranslateY}
               rowHeightRef={rowHeightRef}
               orderedRef={orderedRef}
@@ -135,6 +166,11 @@ interface FolderCardProps {
   isDragging: boolean;
   isDark: boolean;
   colors: ReturnType<typeof useThemeColors>['colors'];
+  columns: number;
+  cardWidth?: number;
+  columnsRef: React.MutableRefObject<number>;
+  colWidthRef: React.MutableRefObject<number>;
+  dragTranslateX: Animated.Value;
   dragTranslateY: Animated.Value;
   rowHeightRef: React.MutableRefObject<number>;
   orderedRef: React.MutableRefObject<TaskFolder[]>;
@@ -151,6 +187,11 @@ function FolderDraggableCard({
   isDragging,
   isDark,
   colors,
+  columns,
+  cardWidth,
+  columnsRef,
+  colWidthRef,
+  dragTranslateX,
   dragTranslateY,
   rowHeightRef,
   orderedRef,
@@ -215,6 +256,7 @@ function FolderDraggableCard({
     const startDragging = () => {
       if (gestureStateRef.current.canceled || !canReorder) return;
       gestureStateRef.current.activeDrag = true;
+      dragTranslateX.setValue(0);
       dragTranslateY.setValue(0);
       setDraggingState(folderIdRef.current);
       if (Platform.OS !== 'web') {
@@ -245,12 +287,27 @@ function FolderDraggableCard({
       return;
     }
 
-    const stride = rowHeightRef.current + GAP;
+    const cols = Math.max(1, columnsRef.current);
+    const strideY = rowHeightRef.current + GAP;
+    const strideX = colWidthRef.current + GAP;
     const maxIdx = Math.max(0, gs.baseOrder.length - 1);
-    const targetIdx = Math.max(
-      0,
-      Math.min(maxIdx, Math.round(gs.originIndex + dy / stride))
-    );
+
+    let targetIdx: number;
+    if (cols === 1) {
+      targetIdx = Math.max(
+        0,
+        Math.min(maxIdx, Math.round(gs.originIndex + dy / strideY))
+      );
+    } else {
+      const originCol = gs.originIndex % cols;
+      const originRow = Math.floor(gs.originIndex / cols);
+      const nextCol = Math.max(
+        0,
+        Math.min(cols - 1, originCol + Math.round(dx / strideX))
+      );
+      const nextRow = Math.max(0, originRow + Math.round(dy / strideY));
+      targetIdx = Math.max(0, Math.min(maxIdx, nextRow * cols + nextCol));
+    }
 
     if (targetIdx !== gs.currentTargetIndex) {
       gs.currentTargetIndex = targetIdx;
@@ -260,8 +317,18 @@ function FolderDraggableCard({
       setOrdered(nextOrder);
     }
 
-    const residual = dy - (gs.currentTargetIndex - gs.originIndex) * stride;
-    dragTranslateY.setValue(residual);
+    if (cols === 1) {
+      const residualY = dy - (gs.currentTargetIndex - gs.originIndex) * strideY;
+      dragTranslateX.setValue(0);
+      dragTranslateY.setValue(residualY);
+    } else {
+      const originCol = gs.originIndex % cols;
+      const originRow = Math.floor(gs.originIndex / cols);
+      const currCol = gs.currentTargetIndex % cols;
+      const currRow = Math.floor(gs.currentTargetIndex / cols);
+      dragTranslateX.setValue(dx - (currCol - originCol) * strideX);
+      dragTranslateY.setValue(dy - (currRow - originRow) * strideY);
+    }
   };
 
   const finishPress = (wasAborted: boolean = false) => {
@@ -275,6 +342,7 @@ function FolderDraggableCard({
     gs.canceled = false;
 
     if (wasDragging) {
+      dragTranslateX.setValue(0);
       dragTranslateY.setValue(0);
       setDraggingState(null);
 
@@ -378,11 +446,23 @@ function FolderDraggableCard({
         }
       : panResponder.panHandlers;
 
+  const sizeStyle: any =
+    columns > 1
+      ? cardWidth
+        ? { width: cardWidth }
+        : { width: '24%' }
+      : { width: '100%' };
+
   const wrapperAnimatedStyle: any = isDragging
     ? {
+        ...sizeStyle,
         zIndex: 50,
         elevation: 8,
-        transform: [{ translateY: dragTranslateY }, { scale: 1.02 }],
+        transform: [
+          { translateX: dragTranslateX },
+          { translateY: dragTranslateY },
+          { scale: 1.02 },
+        ],
         ...(Platform.OS === 'web'
           ? {
               cursor: 'grabbing',
@@ -396,10 +476,11 @@ function FolderDraggableCard({
       }
     : Platform.OS === 'web'
     ? {
+        ...sizeStyle,
         cursor: 'pointer',
         userSelect: 'none',
       }
-    : undefined;
+    : sizeStyle;
 
   return (
     <Animated.View
@@ -413,13 +494,13 @@ function FolderDraggableCard({
       {...webPointerProps}
     >
       <View
-        className={`rounded-xl p-3.5 border flex-row items-center justify-between gap-3 ${
+        className={`rounded-xl p-3.5 border flex-row items-center justify-between gap-2.5 ${
           isDragging
             ? 'bg-zinc-50 dark:bg-[#1C1C20] border-zinc-400 dark:border-zinc-500'
             : 'bg-white dark:bg-[#141416] border-zinc-200/90 dark:border-[#242428]'
         }`}
       >
-        <View className="flex-row items-center gap-3 flex-1 min-w-0">
+        <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
           {totalCount > 1 ? (
             <View
               {...(Platform.OS === 'web'
@@ -437,7 +518,7 @@ function FolderDraggableCard({
                     } as any)
                   : undefined
               }
-              className="py-1.5 pr-1 -ml-1 items-center justify-center shrink-0"
+              className="py-1.5 pr-0.5 -ml-1 items-center justify-center shrink-0"
             >
               <GripVertical
                 size={16}
@@ -456,6 +537,7 @@ function FolderDraggableCard({
               {folder.name}
             </Text>
             <Text
+              numberOfLines={1}
               style={{ fontVariant: ['tabular-nums'] }}
               className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5"
             >
@@ -467,7 +549,7 @@ function FolderDraggableCard({
           </View>
         </View>
 
-        <ChevronRight size={16} color={colors.icon} />
+        <ChevronRight size={15} color={colors.icon} />
       </View>
     </Animated.View>
   );
@@ -475,6 +557,11 @@ function FolderDraggableCard({
 
 const styles = StyleSheet.create({
   listGap: {
+    gap: GAP,
+  },
+  gridWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: GAP,
   },
 });

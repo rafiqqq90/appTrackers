@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Modal,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text,
   TextInput,
@@ -36,6 +38,8 @@ import { FinanceAnalyticsView } from '../components/FinanceAnalyticsView';
 import { FormModal } from '../components/FormModal';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
 import { useAppStore } from '../store/useAppStore';
+import { PullRefreshSpacer } from '../components/PullRefreshSpacer';
+import { useScreenRefresh } from '../hooks/useScreenRefresh';
 import type {
   BillingCycle,
   Debt,
@@ -154,6 +158,15 @@ export function SubscriptionsScreen() {
   const { isDark, colors } = useThemeColors();
   const { fabIcon, fabBottom } = useResponsive();
   const route = useRoute<any>();
+  const {
+    scrollViewRef,
+    isRefreshing,
+    pullDistance,
+    pullProgress,
+    handleRefresh,
+    onScroll,
+    webPullHandlers,
+  } = useScreenRefresh('Kewangan');
 
   // Store state & actions
   const incomes = useAppStore((s) => s.incomes);
@@ -1079,9 +1092,31 @@ export function SubscriptionsScreen() {
     <SafeAreaView className="flex-1 bg-[#F7F7F8] dark:bg-[#0A0A0B]" edges={['top']}>
       <SyncStatusHeader title="Kewangan" subtitle={headerSubtitle} />
 
+      <PullRefreshSpacer
+        pullDistance={pullDistance}
+        pullProgress={pullProgress}
+        isRefreshing={isRefreshing}
+      />
+
       <ScrollView
+        ref={scrollViewRef}
         className="flex-1"
-        contentContainerClassName="px-4 md:px-6 pt-3.5 pb-28 gap-3.5 max-w-2xl md:max-w-3xl lg:max-w-4xl w-full self-center"
+        bounces
+        decelerationRate="normal"
+        overScrollMode="always"
+        showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        {...webPullHandlers}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={colors.icon}
+            colors={[colors.iconStrong]}
+          />
+        }
+        contentContainerClassName="px-4 md:px-6 pt-1.5 md:pt-2.5 pb-28 gap-3.5 w-full"
       >
         {/* 1. Top-Level 4-Tab Switcher: Pendapatan | Perbelanjaan | Hutang | Analitik */}
         <View className="flex-row p-1 rounded-xl bg-zinc-200/75 dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428]">
@@ -1121,7 +1156,7 @@ export function SubscriptionsScreen() {
                   : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
-              Perbelanjaan
+              Pengeluaran
             </Text>
           </Pressable>
 
@@ -1146,7 +1181,7 @@ export function SubscriptionsScreen() {
             {unsettledGivenCount + unsettledTakenCount > 0 ? (
               <Text
                 style={{ fontVariant: ['tabular-nums'] }}
-                className="text-[9.5px] font-mono text-zinc-400 dark:text-zinc-500"
+                className="text-[9.5px] text-zinc-400 dark:text-zinc-500"
               >
                 {unsettledGivenCount + unsettledTakenCount}
               </Text>
@@ -1198,7 +1233,7 @@ export function SubscriptionsScreen() {
                 {selectedDateRange ? (
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-[10.5px] font-mono text-zinc-400 dark:text-zinc-500"
+                    className="text-[10.5px] text-zinc-400 dark:text-zinc-500"
                   >
                     {formatDateRangeLabel(selectedDateRange)}
                   </Text>
@@ -1207,7 +1242,7 @@ export function SubscriptionsScreen() {
 
               <Text
                 style={{ fontVariant: ['tabular-nums'] }}
-                className="text-[19px] md:text-[21px] lg:text-[23px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+                className="text-[19px] md:text-[21px] lg:text-[23px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
               >
                 {formatCurrency(monthlyTotal + expenseMetrics.filteredTotal)}
               </Text>
@@ -1233,7 +1268,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500"
+                  className="text-[10px] text-zinc-400 dark:text-zinc-500"
                 >
                   {activeCurrentSubscriptions.length}
                 </Text>
@@ -1258,7 +1293,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500"
+                  className="text-[10px] text-zinc-400 dark:text-zinc-500"
                 >
                   {expenses.length}
                 </Text>
@@ -1289,7 +1324,7 @@ export function SubscriptionsScreen() {
               </Text>
               <Text
                 style={{ fontVariant: ['tabular-nums'] }}
-                className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500"
+                className="text-[10px] text-zinc-400 dark:text-zinc-500"
               >
                 {unsettledGivenCount}
               </Text>
@@ -1314,7 +1349,7 @@ export function SubscriptionsScreen() {
               </Text>
               <Text
                 style={{ fontVariant: ['tabular-nums'] }}
-                className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500"
+                className="text-[10px] text-zinc-400 dark:text-zinc-500"
               >
                 {unsettledTakenCount}
               </Text>
@@ -1352,7 +1387,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-emerald-600 dark:text-emerald-400 mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1"
                 >
                   {formatCurrency(incomeMetrics.filteredTotal)}
                 </Text>
@@ -1366,7 +1401,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-1"
                 >
                   {formatCurrency(incomeMetrics.monthTotal)}
                 </Text>
@@ -1417,7 +1452,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+                  className="text-[11px] text-zinc-400 dark:text-zinc-500"
                 >
                   {filteredIncomes.length}
                 </Text>
@@ -1425,16 +1460,13 @@ export function SubscriptionsScreen() {
 
               {filteredIncomes.length === 0 ? (
                 <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center">
-                  <View className="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/20 items-center justify-center mb-2.5">
-                    <ArrowDownLeft size={18} color={colors.success} />
-                  </View>
                   <Text className="text-[14px] font-medium text-zinc-800 dark:text-zinc-200">
                     {selectedDateRange
                       ? `Tiada pendapatan pada ${formatDateRangeLabel(selectedDateRange)}`
                       : 'Belum ada pendapatan direkodkan'}
                   </Text>
                   <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                    Tekan butang + untuk rekod gaji, komisen, freelance, bonus atau aliran tunai masuk.
+                    Tekan + untuk tambah pendapatan.
                   </Text>
                 </View>
               ) : (
@@ -1451,7 +1483,7 @@ export function SubscriptionsScreen() {
                           <View className="flex-row items-center gap-2">
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-xs font-mono font-semibold text-zinc-700 dark:text-zinc-300"
+                              className="text-xs font-semibold text-zinc-700 dark:text-zinc-300"
                             >
                               {formatDisplayDate(group.dateIso)}
                             </Text>
@@ -1466,7 +1498,7 @@ export function SubscriptionsScreen() {
 
                           <Text
                             style={{ fontVariant: ['tabular-nums'] }}
-                            className="text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400"
+                            className="text-xs font-semibold text-emerald-600 dark:text-emerald-400"
                           >
                             {formatCurrency(group.dayTotal)}
                           </Text>
@@ -1531,7 +1563,7 @@ export function SubscriptionsScreen() {
 
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[13px] font-mono font-medium text-emerald-600 dark:text-emerald-400 shrink-0"
+                              className="text-[13px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0"
                             >
                               {formatCurrency(inc.amount, inc.currency)}
                             </Text>
@@ -1565,7 +1597,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className={`text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono mt-1 ${
+                  className={`text-[17px] md:text-[19px] lg:text-[21px] font-semibold mt-1 ${
                     activeDebtTab === 'memberi'
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : debtMetrics.remainingTotal > 0
@@ -1587,7 +1619,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-600 dark:text-zinc-300 mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold text-zinc-600 dark:text-zinc-300 mt-1"
                 >
                   {formatCurrency(debtMetrics.grossTotal)}
                 </Text>
@@ -1640,7 +1672,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+                  className="text-[11px] text-zinc-400 dark:text-zinc-500"
                 >
                   {filteredDebts.length}
                 </Text>
@@ -1661,9 +1693,7 @@ export function SubscriptionsScreen() {
                       : 'Tiada rekod berhutang'}
                   </Text>
                   <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                    {activeDebtTab === 'memberi'
-                      ? 'Tekan butang + untuk rekod individu yang meminjam daripada anda serta baki bayaran balik.'
-                      : 'Tekan butang + untuk rekod pinjaman atau hutang yang perlu anda jelaskan.'}
+                    Tekan + untuk tambah rekod.
                   </Text>
                 </View>
               ) : (
@@ -1749,7 +1779,7 @@ export function SubscriptionsScreen() {
                             <Text
                               numberOfLines={1}
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[11px] font-mono text-zinc-500 dark:text-zinc-500 mt-0.5"
+                              className="text-[11px] text-zinc-500 dark:text-zinc-500 mt-0.5"
                             >
                               {formatDisplayDate(debt.debtDate)}
                               {debt.history && debt.history.length > 0
@@ -1772,7 +1802,7 @@ export function SubscriptionsScreen() {
                                 />
                                 <Text
                                   style={{ fontVariant: ['tabular-nums'] }}
-                                  className={`text-[10.5px] font-mono ${
+                                  className={`text-[10.5px] ${
                                     isDueUrgent
                                       ? 'text-red-600 dark:text-red-400 font-medium'
                                       : isDueSoon
@@ -1802,7 +1832,7 @@ export function SubscriptionsScreen() {
                                 </View>
                                 <Text
                                   style={{ fontVariant: ['tabular-nums'] }}
-                                  className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500 mt-0.5"
+                                  className="text-[10px] text-zinc-400 dark:text-zinc-500 mt-0.5"
                                 >
                                   Dibayar {formatCurrency(debt.paidAmount)} / {formatCurrency(debt.amount)}
                                 </Text>
@@ -1813,7 +1843,7 @@ export function SubscriptionsScreen() {
                           <View className="items-end shrink-0">
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className={`text-[13px] font-mono font-medium ${
+                              className={`text-[13px] font-medium ${
                                 debt.isSettled
                                   ? 'text-zinc-500 dark:text-zinc-400'
                                   : activeDebtTab === 'memberi'
@@ -1848,7 +1878,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-1"
                 >
                   {formatCurrency(monthlyTotal)}
                 </Text>
@@ -1862,7 +1892,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-600 dark:text-zinc-300 mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold text-zinc-600 dark:text-zinc-300 mt-1"
                 >
                   {formatCurrency(yearlyTotal)}
                 </Text>
@@ -1879,7 +1909,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+                  className="text-[11px] text-zinc-400 dark:text-zinc-500"
                 >
                   {filteredSubscriptions.length}
                 </Text>
@@ -1894,8 +1924,8 @@ export function SubscriptionsScreen() {
                   </Text>
                   <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
                     {selectedDateRange
-                      ? 'Tekan Semua Tarikh untuk melihat keseluruhan senarai komitmen, atau tekan + untuk tambah komitmen.'
-                      : 'Tambah rumah, internet, insurans, Netflix atau komitmen tetap supaya tidak terlepas tarikh bil.'}
+                      ? 'Pilih Semua Tarikh atau tekan +.'
+                      : 'Tekan + untuk tambah komitmen.'}
                   </Text>
                 </View>
               ) : (
@@ -1977,7 +2007,7 @@ export function SubscriptionsScreen() {
                             <Text
                               numberOfLines={1}
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[11.5px] font-mono text-zinc-500 dark:text-zinc-500 mt-0.5"
+                              className="text-[11.5px] text-zinc-500 dark:text-zinc-500 mt-0.5"
                             >
                               {periodLabel}
                               {sub.paymentMethod ? ` · ${sub.paymentMethod}` : ''}
@@ -1988,7 +2018,7 @@ export function SubscriptionsScreen() {
                         <View className="items-end shrink-0">
                           <Text
                             style={{ fontVariant: ['tabular-nums'] }}
-                            className="text-[13px] font-mono font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                            className="text-[13px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                           >
                             {formatCurrency(sub.amount, sub.currency)}
                           </Text>
@@ -2013,7 +2043,7 @@ export function SubscriptionsScreen() {
                   </Text>
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+                    className="text-[11px] text-zinc-400 dark:text-zinc-500"
                   >
                     {historicalOrInactiveSubscriptions.length}
                   </Text>
@@ -2064,7 +2094,7 @@ export function SubscriptionsScreen() {
                             <Text
                               numberOfLines={1}
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[11px] font-mono text-zinc-500 dark:text-zinc-500 mt-0.5"
+                              className="text-[11px] text-zinc-500 dark:text-zinc-500 mt-0.5"
                             >
                               {periodLabel}
                               {sub.paymentMethod ? ` · ${sub.paymentMethod}` : ''}
@@ -2075,7 +2105,7 @@ export function SubscriptionsScreen() {
                         <View className="items-end shrink-0">
                           <Text
                             style={{ fontVariant: ['tabular-nums'] }}
-                            className="text-[12.5px] font-mono font-medium text-zinc-600 dark:text-zinc-400"
+                            className="text-[12.5px] font-medium text-zinc-600 dark:text-zinc-400"
                           >
                             {formatCurrency(sub.amount, sub.currency)}
                           </Text>
@@ -2108,7 +2138,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-900 dark:text-[#F4F4F5] mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-1"
                 >
                   {formatCurrency(expenseMetrics.filteredTotal)}
                 </Text>
@@ -2122,7 +2152,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold font-mono text-zinc-600 dark:text-zinc-300 mt-1"
+                  className="text-[17px] md:text-[19px] lg:text-[21px] font-semibold text-zinc-600 dark:text-zinc-300 mt-1"
                 >
                   {formatCurrency(expenseMetrics.monthTotal)}
                 </Text>
@@ -2173,7 +2203,7 @@ export function SubscriptionsScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+                  className="text-[11px] text-zinc-400 dark:text-zinc-500"
                 >
                   {filteredExpenses.length}
                 </Text>
@@ -2190,7 +2220,7 @@ export function SubscriptionsScreen() {
                       : 'Belum ada perbelanjaan direkodkan'}
                   </Text>
                   <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                    Tekan butang + untuk masukkan item, harga, kategori, tarikh, dan lampiran resit.
+                    Tekan + untuk tambah perbelanjaan.
                   </Text>
                 </View>
               ) : (
@@ -2207,7 +2237,7 @@ export function SubscriptionsScreen() {
                           <View className="flex-row items-center gap-2">
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-xs font-mono font-semibold text-zinc-700 dark:text-zinc-300"
+                              className="text-xs font-semibold text-zinc-700 dark:text-zinc-300"
                             >
                               {formatDisplayDate(group.dateIso)}
                             </Text>
@@ -2222,7 +2252,7 @@ export function SubscriptionsScreen() {
 
                           <Text
                             style={{ fontVariant: ['tabular-nums'] }}
-                            className="text-xs font-mono font-semibold text-zinc-600 dark:text-zinc-300"
+                            className="text-xs font-semibold text-zinc-600 dark:text-zinc-300"
                           >
                             {formatCurrency(group.dayTotal)}
                           </Text>
@@ -2278,7 +2308,7 @@ export function SubscriptionsScreen() {
 
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[13px] font-mono font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
+                              className="text-[13px] font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
                             >
                               {formatCurrency(exp.amount, exp.currency)}
                             </Text>
@@ -2350,7 +2380,7 @@ export function SubscriptionsScreen() {
                     onChangeText={setIncAmountText}
                     keyboardType="decimal-pad"
                     placeholder="3500.00"
-                    className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] font-mono text-zinc-900 dark:text-[#F4F4F5]"
+                    className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] text-zinc-900 dark:text-[#F4F4F5]"
                   />
                 </View>
 
@@ -2537,7 +2567,7 @@ export function SubscriptionsScreen() {
                 onChangeText={setAmountText}
                 keyboardType="decimal-pad"
                 placeholder="55.00"
-                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] font-mono text-zinc-900 dark:text-[#F4F4F5] mb-3"
+                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
               />
 
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
@@ -2596,7 +2626,7 @@ export function SubscriptionsScreen() {
                     </View>
                   </View>
                   <Text className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1.5">
-                    Biarkan kosong jika komitmen ini sentiasa ada setiap kitaran.
+                    Kosongkan jika berterusan.
                   </Text>
                 </View>
               ) : (
@@ -2702,7 +2732,7 @@ export function SubscriptionsScreen() {
                           Kemaskini ke hadapan sahaja
                         </Text>
                         <Text className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-4">
-                          Bil lama kekal seperti asal. Kemaskini baru ini hanya terpakai untuk bil ke hadapan.
+                          Bil lama kekal, tukar bil baru sahaja.
                         </Text>
                       </View>
                     </Pressable>
@@ -2731,7 +2761,7 @@ export function SubscriptionsScreen() {
                           Edit semua sekali terus
                         </Text>
                         <Text className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-4">
-                          Tukar keseluruhan rekod komitmen ini termasuk bil lama pada bulan-bulan lepas.
+                          Tukar semua termasuk bil lama.
                         </Text>
                       </View>
                     </Pressable>
@@ -2772,11 +2802,11 @@ export function SubscriptionsScreen() {
               Sahkan Edit Semua Sekali?
             </Text>
             <Text className="text-xs text-zinc-500 dark:text-zinc-400 mt-1.5 leading-5">
-              Tindakan ini akan mengubah keseluruhan rekod komitmen{' '}
+              Ubah semua rekod{' '}
               <Text className="font-semibold text-zinc-800 dark:text-zinc-200">
                 {serviceName.trim() || 'ini'}
               </Text>{' '}
-              termasuk kiraan bil lama pada bulan-bulan lepas. Adakah anda pasti?
+              termasuk bil lama?
             </Text>
 
             <View className="flex-row gap-2.5 mt-5">
@@ -2847,7 +2877,7 @@ export function SubscriptionsScreen() {
                     onChangeText={setExpAmountText}
                     keyboardType="decimal-pad"
                     placeholder="15.50"
-                    className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] font-mono text-zinc-900 dark:text-[#F4F4F5]"
+                    className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] text-zinc-900 dark:text-[#F4F4F5]"
                   />
                 </View>
 
@@ -3059,7 +3089,7 @@ export function SubscriptionsScreen() {
                 onChangeText={setDebtAmountText}
                 keyboardType="decimal-pad"
                 placeholder="100.00"
-                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] font-mono text-zinc-900 dark:text-[#F4F4F5] mb-3"
+                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
               />
 
               {/* 5. Sudah Dibayar (RM) */}
@@ -3072,7 +3102,7 @@ export function SubscriptionsScreen() {
                 onChangeText={setDebtPaidAmountText}
                 keyboardType="decimal-pad"
                 placeholder="0.00"
-                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] font-mono text-zinc-900 dark:text-[#F4F4F5] mb-2"
+                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] text-zinc-900 dark:text-[#F4F4F5] mb-2"
               />
 
               {/* Auto-Settled Status Hint */}
@@ -3105,7 +3135,7 @@ export function SubscriptionsScreen() {
                     </Text>
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
-                      className={`text-xs font-mono font-semibold ${
+                      className={`text-xs font-semibold ${
                         autoSettled
                           ? 'text-emerald-600 dark:text-emerald-400'
                           : 'text-zinc-900 dark:text-[#F4F4F5]'
@@ -3223,7 +3253,7 @@ export function SubscriptionsScreen() {
                     </View>
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
-                      className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+                      className="text-[11px] text-zinc-400 dark:text-zinc-500"
                     >
                       {editingDebt.history?.length ?? 0}
                     </Text>
@@ -3364,7 +3394,7 @@ export function SubscriptionsScreen() {
                                 onChangeText={(t) => handleChangeHistDelta(t)}
                                 keyboardType="decimal-pad"
                                 placeholder="0.00"
-                                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-2.5 py-2 text-xs font-mono text-zinc-900 dark:text-[#F4F4F5] mb-2.5"
+                                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-2.5 py-2 text-xs text-zinc-900 dark:text-[#F4F4F5] mb-2.5"
                               />
 
                               {/* Nilai Lama & Nilai Baharu (RM) */}
@@ -3379,7 +3409,7 @@ export function SubscriptionsScreen() {
                                     onChangeText={handleChangeHistPrev}
                                     keyboardType="decimal-pad"
                                     placeholder="0.00"
-                                    className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-2.5 py-2 text-xs font-mono text-zinc-900 dark:text-[#F4F4F5]"
+                                    className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-2.5 py-2 text-xs text-zinc-900 dark:text-[#F4F4F5]"
                                   />
                                 </View>
 
@@ -3393,7 +3423,7 @@ export function SubscriptionsScreen() {
                                     onChangeText={handleChangeHistNew}
                                     keyboardType="decimal-pad"
                                     placeholder="0.00"
-                                    className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-2.5 py-2 text-xs font-mono text-zinc-900 dark:text-[#F4F4F5]"
+                                    className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-2.5 py-2 text-xs text-zinc-900 dark:text-[#F4F4F5]"
                                   />
                                 </View>
                               </View>
@@ -3448,7 +3478,7 @@ export function SubscriptionsScreen() {
                               </Text>
                               <Text
                                 style={{ fontVariant: ['tabular-nums'] }}
-                                className="text-[10.5px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5"
+                                className="text-[10.5px] text-zinc-500 dark:text-zinc-400 mt-0.5"
                               >
                                 {formatCurrency(entry.previousValue, editingDebt.currency)} →{' '}
                                 {formatCurrency(entry.newValue, editingDebt.currency)}
@@ -3463,7 +3493,7 @@ export function SubscriptionsScreen() {
                               ) : null}
                               <Text
                                 style={{ fontVariant: ['tabular-nums'] }}
-                                className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500 mt-0.5"
+                                className="text-[10px] text-zinc-400 dark:text-zinc-500 mt-0.5"
                               >
                                 {formatDisplayDateTime(entry.createdAt)}
                               </Text>
@@ -3479,7 +3509,7 @@ export function SubscriptionsScreen() {
                               >
                                 <Text
                                   style={{ fontVariant: ['tabular-nums'] }}
-                                  className={`text-[11px] font-mono font-semibold ${
+                                  className={`text-[11px] font-semibold ${
                                     isPositiveEffect
                                       ? 'text-emerald-600 dark:text-emerald-400'
                                       : 'text-amber-700 dark:text-amber-400'
@@ -3566,7 +3596,7 @@ export function SubscriptionsScreen() {
                     {previewReceipt?.title}
                   </Text>
                 </View>
-                <Text className="text-[11px] font-mono text-zinc-500 mt-0.5">
+                <Text className="text-[11px] text-zinc-500 mt-0.5">
                   {previewReceipt?.date}
                 </Text>
               </View>

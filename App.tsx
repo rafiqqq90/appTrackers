@@ -9,6 +9,7 @@ import {
 } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { Pacifico_400Regular, useFonts } from '@expo-google-fonts/pacifico';
 import { RootTabs } from './src/navigation/RootTabs';
 import { useAppStore } from './src/store/useAppStore';
 import { initializeTheme, useThemeColors } from './src/theme/useTheme';
@@ -16,16 +17,22 @@ import { initializeTheme, useThemeColors } from './src/theme/useTheme';
 initializeTheme();
 
 export default function App() {
+  useFonts({ Pacifico_400Regular });
   const isReady = useAppStore((s) => s.isReady);
   const bootstrap = useAppStore((s) => s.bootstrap);
   const startNetworkListener = useAppStore((s) => s.startNetworkListener);
+  const initCloudAuth = useAppStore((s) => s.initCloudAuth);
   const { isDark, colors } = useThemeColors();
 
   useEffect(() => {
     bootstrap();
-    const unsubscribe = startNetworkListener();
-    return () => unsubscribe();
-  }, [bootstrap, startNetworkListener]);
+    const unsubscribeNet = startNetworkListener();
+    const unsubscribeCloud = initCloudAuth();
+    return () => {
+      unsubscribeNet();
+      unsubscribeCloud();
+    };
+  }, [bootstrap, startNetworkListener, initCloudAuth]);
 
   const baseTheme = isDark ? DarkTheme : DefaultTheme;
   const navigationTheme: Theme = {

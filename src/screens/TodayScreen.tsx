@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -11,18 +11,17 @@ import { useNavigation } from '@react-navigation/native';
 import {
   ArrowRight,
   BookOpen,
-  CalendarDays,
-  CalendarRange,
   Check,
   ChevronRight,
-  Clock,
   Flame,
-  Repeat,
+  Folder,
+  Inbox,
 } from 'lucide-react-native';
 import { ProgressRing } from '../components/ProgressRing';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
+import { useScreenRefresh } from '../hooks/useScreenRefresh';
 import { useAppStore } from '../store/useAppStore';
-import type { RecurrenceType, Task } from '../types/models';
+import type { RecurrenceType, Task, TaskFolder } from '../types/models';
 import {
   calculateDailyStreak,
   daysUntilDate,
@@ -35,60 +34,37 @@ import { getLocalDateString } from '../utils/id';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
-type RecurrenceGroupKey = 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'once';
-
-const RECURRENCE_GROUP_META: Record<
-  RecurrenceGroupKey,
-  { label: string; Icon: typeof Repeat; iconColor: string }
-> = {
-  daily: {
-    label: 'Setiap Hari',
-    Icon: Repeat,
-    iconColor: '#10B981',
-  },
-  weekly: {
-    label: 'Mingguan',
-    Icon: CalendarDays,
-    iconColor: '#38BDF8',
-  },
-  biweekly: {
-    label: 'Dua Minggu',
-    Icon: CalendarDays,
-    iconColor: '#06B6D4',
-  },
-  monthly: {
-    label: 'Bulanan',
-    Icon: CalendarRange,
-    iconColor: '#818CF8',
-  },
-  once: {
-    label: 'Sekali',
-    Icon: Clock,
-    iconColor: '#71717A',
-  },
+const RECURRENCE_SHORT_LABEL: Record<RecurrenceType, string> = {
+  daily: 'Harian',
+  weekly: 'Mingguan',
+  biweekly: '2 Minggu',
+  monthly: 'Bulanan',
+  once: 'Sekali',
 };
 
-const RECURRENCE_GROUP_ORDER: RecurrenceGroupKey[] = [
-  'daily',
-  'weekly',
-  'biweekly',
-  'monthly',
-  'once',
-];
+const UNASSIGNED_FOLDER_KEY = '__unassigned__';
 
 export function TodayScreen() {
   const { colors } = useThemeColors();
   const { progressRingSize, iconMd } = useResponsive();
   const navigation = useNavigation<any>();
+  const {
+    scrollViewRef,
+    isRefreshing,
+    pullProgress,
+    handleRefresh,
+    onScroll,
+    webPullHandlers,
+  } = useScreenRefresh('Hari Ini');
   const tasks = useAppStore((s) => s.tasks);
+  const taskFolders = useAppStore((s) => s.taskFolders);
   const todayCompletions = useAppStore((s) => s.todayCompletions);
   const allCompletions = useAppStore((s) => s.allCompletions);
   const subscriptions = useAppStore((s) => s.subscriptions);
   const debts = useAppStore((s) => s.debts);
-  const syncState = useAppStore((s) => s.syncState);
-  const triggerSync = useAppStore((s) => s.triggerSync);
   const toggleTaskDoneToday = useAppStore((s) => s.toggleTaskDoneToday);
   const toggleDebtSettled = useAppStore((s) => s.toggleDebtSettled);
+  const [selectedFolderTab, setSelectedFolderTab] = useState<string>('all');
 
   const todayTasks = useMemo(
     () =>
@@ -115,31 +91,85 @@ export function TodayScreen() {
     return map;
   }, [tasks, allCompletions]);
   const completedCount = todayTasks.filter((t) => completedIds.has(t.id)).length;
-  const remainingCount = Math.max(0, todayTasks.length - completedCount);
   const progressRatio = todayTasks.length > 0 ? completedCount / todayTasks.length : 0;
   const progressPct = Math.round(progressRatio * 100);
 
   const groupedTasks = useMemo(() => {
-    const buckets: Record<RecurrenceGroupKey, Task[]> = {
-      daily: [],
-      weekly: [],
-      biweekly: [],
-      monthly: [],
-      once: [],
+    const folderMap = new Map<string, TaskFolder>();
+    for (const f of taskFolders) {
+      folderMap.set(f.id, f);
+    }
+
+    const getFolderPath = (folderId: string): string => {
+      const parts: string[] = [];
+      const visited = new Set<string>();
+      let curr: TaskFolder | undefined = folderMap.get(folderId);
+      while (curr && !visited.has(curr.id)) {
+        visited.add(curr.id);
+        parts.unshift(curr.name);
+        curr = curr.parentId ? folderMap.get(curr.parentId) : undefined;
+      }
+      return parts.join(' / ');
     };
+
+    const getFolderSortKey = (folderId: string): string => {
+      const keys: string[] = [];
+      const visited = new Set<string>();
+      let curr: TaskFolder | undefined = folderMap.get(folderId);
+      while (curr && !visited.has(curr.id)) {
+        visited.add(curr.id);
+        keys.unshift(String(curr.sortOrder ?? 0).padStart(6, '0') + '_' + curr.name.toLowerCase());
+        curr = curr.parentId ? folderMap.get(curr.parentId) : undefined;
+      }
+      return keys.join('/');
+    };
+
+    const buckets = new Map<string, Task[]>();
     for (const task of todayTasks) {
       if (completedIds.has(task.id)) {
         continue;
       }
-      const key: RecurrenceType = task.recurrenceType;
-      buckets[key].push(task);
+      const key =
+        task.folderId && folderMap.has(task.folderId)
+          ? task.folderId
+          : UNASSIGNED_FOLDER_KEY;
+      const list = buckets.get(key) ?? [];
+      list.push(task);
+      buckets.set(key, list);
     }
-    return RECURRENCE_GROUP_ORDER.filter((k) => buckets[k].length > 0).map((k) => ({
-      key: k,
-      meta: RECURRENCE_GROUP_META[k],
-      items: buckets[k],
-    }));
-  }, [todayTasks, completedIds]);
+
+    return Array.from(buckets.entries())
+      .map(([key, items]) => {
+        const isUnassigned = key === UNASSIGNED_FOLDER_KEY;
+        return {
+          key,
+          label: isUnassigned ? 'Tanpa Folder' : getFolderPath(key),
+          isUnassigned,
+          sortKey: isUnassigned ? 'zzzzzz' : getFolderSortKey(key),
+          items,
+        };
+      })
+      .sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+  }, [todayTasks, completedIds, taskFolders]);
+
+  useEffect(() => {
+    if (
+      selectedFolderTab !== 'all' &&
+      !groupedTasks.some((g) => g.key === selectedFolderTab)
+    ) {
+      setSelectedFolderTab('all');
+    }
+  }, [groupedTasks, selectedFolderTab]);
+
+  const visibleTaskGroups = useMemo(() => {
+    if (selectedFolderTab === 'all') return groupedTasks;
+    return groupedTasks.filter((g) => g.key === selectedFolderTab);
+  }, [groupedTasks, selectedFolderTab]);
+
+  const totalRemainingTasks = useMemo(
+    () => groupedTasks.reduce((sum, g) => sum + g.items.length, 0),
+    [groupedTasks]
+  );
 
   const upcomingSubs = useMemo(() => {
     const todayIso = getLocalDateString();
@@ -174,19 +204,30 @@ export function TodayScreen() {
   return (
     <SafeAreaView className="flex-1 bg-[#F7F7F8] dark:bg-[#0A0A0B]" edges={['top']}>
       <SyncStatusHeader
-        title="Hari Ini"
-        subtitle={formatDisplayDate(getLocalDateString())}
+        title="@BolehBoss"
+        fancyTitle
+        isRefreshing={isRefreshing}
+        pullProgress={pullProgress}
       />
 
       <ScrollView
+        ref={scrollViewRef}
         className="flex-1"
         nestedScrollEnabled
-        contentContainerClassName="px-4 md:px-6 pt-3.5 pb-24 gap-4 max-w-2xl md:max-w-3xl lg:max-w-4xl w-full self-center"
+        bounces
+        decelerationRate="normal"
+        overScrollMode="always"
+        showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        {...webPullHandlers}
+        contentContainerClassName="px-4 md:px-6 pt-3.5 pb-24 gap-4 w-full"
         refreshControl={
           <RefreshControl
-            refreshing={syncState === 'syncing'}
-            onRefresh={() => void triggerSync()}
+            refreshing={isRefreshing}
+            onRefresh={() => void handleRefresh()}
             tintColor={colors.icon}
+            colors={[colors.iconStrong]}
           />
         }
       >
@@ -197,19 +238,9 @@ export function TodayScreen() {
               <ProgressRing progress={progressRatio} size={progressRingSize} />
 
               <View className="flex-1 min-w-0">
-                <View className="flex-row items-center gap-2">
-                  <Text className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                    Fokus Harian
-                  </Text>
-                  {todayTasks.length > 0 ? (
-                    <Text
-                      style={{ fontVariant: ['tabular-nums'] }}
-                      className="text-[10.5px] font-mono font-medium text-emerald-600 dark:text-emerald-400"
-                    >
-                      {progressPct}%
-                    </Text>
-                  ) : null}
-                </View>
+                <Text className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                  Fokus Harian
+                </Text>
 
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -224,19 +255,6 @@ export function TodayScreen() {
                 </Text>
               </View>
             </View>
-
-            <View className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A30]">
-              <Text
-                style={{ fontVariant: ['tabular-nums'] }}
-                className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400"
-              >
-                {todayTasks.length === 0
-                  ? 'Tiada jadual'
-                  : remainingCount === 0
-                  ? 'Selesai'
-                  : `${remainingCount} berbaki`}
-              </Text>
-            </View>
           </View>
 
           {/* Sleek 4px Progress Bar */}
@@ -248,11 +266,11 @@ export function TodayScreen() {
           </View>
         </View>
 
-        {/* 2. Tugasan Belum Selesai — Grouped by Recurrence */}
+        {/* 2. Tugasan Belum Selesai — Grouped by Folder */}
         <View>
           <View className="flex-row items-center justify-between px-0.5 mb-2">
             <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-              Tugasan Belum Selesai
+              Tugasan
             </Text>
             <Pressable
               onPress={() => navigation.navigate('Tugasan')}
@@ -265,28 +283,107 @@ export function TodayScreen() {
             </Pressable>
           </View>
 
+          {groupedTasks.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerClassName="gap-1.5 pb-2.5"
+            >
+              <Pressable
+                onPress={() => setSelectedFolderTab('all')}
+                className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 ${
+                  selectedFolderTab === 'all'
+                    ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                    : 'bg-white dark:bg-[#141416] border-zinc-200/90 dark:border-[#242428]'
+                }`}
+              >
+                <Text
+                  className={`text-xs font-semibold ${
+                    selectedFolderTab === 'all'
+                      ? 'text-white dark:text-[#0A0A0B]'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  Semua
+                </Text>
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className={`text-[10.5px] ${
+                    selectedFolderTab === 'all'
+                      ? 'text-zinc-300 dark:text-zinc-600'
+                      : 'text-zinc-400 dark:text-zinc-500'
+                  }`}
+                >
+                  {totalRemainingTasks}
+                </Text>
+              </Pressable>
+
+              {groupedTasks.map((group) => {
+                const active = selectedFolderTab === group.key;
+                const TabIcon = group.isUnassigned ? Inbox : Folder;
+                return (
+                  <Pressable
+                    key={group.key}
+                    onPress={() => setSelectedFolderTab(group.key)}
+                    className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 ${
+                      active
+                        ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                        : 'bg-white dark:bg-[#141416] border-zinc-200/90 dark:border-[#242428]'
+                    }`}
+                  >
+                    <TabIcon
+                      size={12}
+                      color={active ? '#0A0A0B' : colors.icon}
+                      strokeWidth={2}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      className={`text-xs font-semibold ${
+                        active
+                          ? 'text-white dark:text-[#0A0A0B]'
+                          : 'text-zinc-600 dark:text-zinc-400'
+                      }`}
+                    >
+                      {group.label}
+                    </Text>
+                    <Text
+                      style={{ fontVariant: ['tabular-nums'] }}
+                      className={`text-[10.5px] ${
+                        active
+                          ? 'text-zinc-300 dark:text-zinc-600'
+                          : 'text-zinc-400 dark:text-zinc-500'
+                      }`}
+                    >
+                      {group.items.length}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
           {groupedTasks.length === 0 ? (
             <View className="bg-white dark:bg-[#141416] rounded-xl px-4 py-5 border border-zinc-200/90 dark:border-[#242428] items-center">
               <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-700 dark:text-zinc-300">
                 {todayTasks.length > 0
-                  ? 'Semua tugasan hari ini sudah selesai'
-                  : 'Tiada tugasan dijadualkan hari ini'}
+                  ? 'Semua tugasan hari ini selesai'
+                  : 'Tiada tugasan hari ini'}
               </Text>
-              <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                {todayTasks.length > 0
-                  ? 'Kerja bagus! Semua tugasan anda untuk hari ini telah diselesaikan.'
-                  : 'Tambah rutin harian atau blok masa di tab Tugasan.'}
-              </Text>
+              {todayTasks.length === 0 ? (
+                <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
+                  Tambah di tab Tugasan.
+                </Text>
+              ) : null}
             </View>
           ) : (
             <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden">
               <ScrollView
                 nestedScrollEnabled
                 showsVerticalScrollIndicator
-                style={{ maxHeight: 280 }}
+                style={{ maxHeight: 320 }}
               >
-              {groupedTasks.map((group, groupIdx) => {
-                const GroupIcon = group.meta.Icon;
+              {visibleTaskGroups.map((group, groupIdx) => {
+                const GroupIcon = group.isUnassigned ? Inbox : Folder;
 
                 return (
                   <View
@@ -297,20 +394,29 @@ export function TodayScreen() {
                         : ''
                     }
                   >
-                    <View className="px-4 py-1.5 bg-zinc-50/90 dark:bg-[#101012] border-b border-black/5 dark:border-white/5 flex-row items-center justify-between">
-                      <View className="flex-row items-center gap-1.5">
-                        <GroupIcon size={12} color={group.meta.iconColor} strokeWidth={2} />
-                        <Text className="text-[10.5px] font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                          {group.meta.label}
+                    {selectedFolderTab === 'all' ? (
+                      <View className="px-4 py-1.5 bg-zinc-50/90 dark:bg-[#101012] border-b border-black/5 dark:border-white/5 flex-row items-center justify-between gap-2">
+                        <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
+                          <GroupIcon
+                            size={12}
+                            color={group.isUnassigned ? colors.icon : colors.iconStrong}
+                            strokeWidth={2}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 flex-1"
+                          >
+                            {group.label}
+                          </Text>
+                        </View>
+                        <Text
+                          style={{ fontVariant: ['tabular-nums'] }}
+                          className="text-[10px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                        >
+                          {group.items.length}
                         </Text>
                       </View>
-                      <Text
-                        style={{ fontVariant: ['tabular-nums'] }}
-                        className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500"
-                      >
-                        {group.items.length}
-                      </Text>
-                    </View>
+                    ) : null}
 
                     {group.items.map((task, idx) => {
                       const isDone = completedIds.has(task.id);
@@ -353,12 +459,17 @@ export function TodayScreen() {
                                 >
                                   {task.title}
                                 </Text>
+                                <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
+                                  <Text className="text-[9.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                                    {RECURRENCE_SHORT_LABEL[task.recurrenceType]}
+                                  </Text>
+                                </View>
                                 {streak > 0 ? (
                                   <View className="flex-row items-center gap-0.5 px-1.5 py-0.5 rounded bg-orange-500/10 border border-orange-500/25">
                                     <Flame size={10} color="#F97316" strokeWidth={2.2} />
                                     <Text
                                       style={{ fontVariant: ['tabular-nums'] }}
-                                      className="text-[10px] font-mono font-semibold text-orange-600 dark:text-orange-400"
+                                      className="text-[10px] font-semibold text-orange-600 dark:text-orange-400"
                                     >
                                       {streak}h
                                     </Text>
@@ -383,7 +494,7 @@ export function TodayScreen() {
                           {task.startTime ? (
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[11.5px] font-mono text-zinc-400 dark:text-zinc-500 shrink-0"
+                              className="text-[11.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
                             >
                               {task.startTime}
                               {task.endTime ? ` – ${task.endTime}` : ''}
@@ -411,7 +522,7 @@ export function TodayScreen() {
                 <View className="px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-[#1C1C1F]">
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-[10px] font-mono text-zinc-600 dark:text-zinc-400"
+                    className="text-[10px] text-zinc-600 dark:text-zinc-400"
                   >
                     {upcomingSubs.length}
                   </Text>
@@ -490,7 +601,7 @@ export function TodayScreen() {
                         ) : (
                           <Text
                             style={{ fontVariant: ['tabular-nums'] }}
-                            className="text-[11.5px] font-mono text-zinc-500 dark:text-zinc-500"
+                            className="text-[11.5px] text-zinc-500 dark:text-zinc-500"
                           >
                             {days} hari · {formatDisplayDate(nextDueIso)}
                           </Text>
@@ -500,7 +611,7 @@ export function TodayScreen() {
 
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
-                      className="text-[13px] font-mono font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
+                      className="text-[13px] font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
                     >
                       {formatCurrency(sub.amount, sub.currency)}
                     </Text>
@@ -523,7 +634,7 @@ export function TodayScreen() {
                 <View className="px-1.5 py-0.5 rounded bg-amber-500/15 dark:bg-amber-500/15">
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-[10px] font-mono font-semibold text-amber-700 dark:text-amber-400"
+                    className="text-[10px] font-semibold text-amber-700 dark:text-amber-400"
                   >
                     {dueDebtAlerts.length}
                   </Text>
@@ -626,7 +737,7 @@ export function TodayScreen() {
 
                         <Text
                           style={{ fontVariant: ['tabular-nums'] }}
-                          className="text-[11.5px] font-mono text-zinc-500 dark:text-zinc-500 mt-0.5"
+                          className="text-[11.5px] text-zinc-500 dark:text-zinc-500 mt-0.5"
                         >
                           {formatDisplayDate(debt.dueDate!)}
                           {debt.title ? ` · ${debt.title}` : ''}
@@ -635,7 +746,7 @@ export function TodayScreen() {
 
                       <Text
                         style={{ fontVariant: ['tabular-nums'] }}
-                        className="text-[13px] font-mono font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
+                        className="text-[13px] font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
                       >
                         {formatCurrency(remaining, debt.currency)}
                       </Text>
@@ -660,12 +771,6 @@ export function TodayScreen() {
             <View className="flex-1 min-w-0">
               <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]">
                 Tulis Diari Hari Ini
-              </Text>
-              <Text
-                numberOfLines={1}
-                className="text-[11.5px] text-zinc-500 dark:text-zinc-500 mt-0.5"
-              >
-                Catat aktiviti &amp; refleksi harian anda
               </Text>
             </View>
           </View>

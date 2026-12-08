@@ -112,7 +112,7 @@ function WheelColumn({
             >
               <Text
                 style={{ fontVariant: ['tabular-nums'] }}
-                className={`font-mono ${
+                className={`${
                   isSelected
                     ? 'text-[22px] font-bold text-zinc-900 dark:text-[#F4F4F5]'
                     : isNear
@@ -205,7 +205,7 @@ export function TimePickerField({
           <Clock size={15} color={colors.icon} strokeWidth={1.8} />
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className={`text-[13px] font-mono ${
+            className={`text-[13px] ${
               hasValue
                 ? 'text-zinc-900 dark:text-[#F4F4F5]'
                 : 'text-zinc-400 dark:text-zinc-500'
@@ -251,7 +251,7 @@ export function TimePickerField({
                   {label ? `Pilih ${label}` : 'Pilih Masa'}
                 </Text>
                 <Text className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
-                  Tatal atau tekan untuk pilih jam &amp; minit
+                  Pilih jam &amp; minit
                 </Text>
               </View>
 
@@ -299,7 +299,7 @@ export function TimePickerField({
               />
 
               <View className="w-6 items-center justify-center">
-                <Text className="text-xl font-bold font-mono text-zinc-900 dark:text-[#F4F4F5]">
+                <Text className="text-xl font-bold text-zinc-900 dark:text-[#F4F4F5]">
                   :
                 </Text>
               </View>

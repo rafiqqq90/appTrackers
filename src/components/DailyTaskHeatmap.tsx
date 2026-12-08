@@ -150,7 +150,7 @@ export function DailyTaskHeatmap({
           <Flame size={11} color="#F97316" strokeWidth={2.2} />
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className="text-[11px] font-mono font-semibold text-orange-600 dark:text-orange-400"
+            className="text-[11px] font-semibold text-orange-600 dark:text-orange-400"
           >
             {currentStreak} hari
           </Text>
@@ -165,7 +165,7 @@ export function DailyTaskHeatmap({
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className="text-xs font-mono font-semibold text-orange-500 mt-0.5"
+            className="text-xs font-semibold text-orange-500 mt-0.5"
           >
             {currentStreak} hari
           </Text>
@@ -177,7 +177,7 @@ export function DailyTaskHeatmap({
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className="text-xs font-mono font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+            className="text-xs font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
           >
             {bestStreak} hari
           </Text>
@@ -189,7 +189,7 @@ export function DailyTaskHeatmap({
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className="text-xs font-mono font-semibold text-emerald-500 mt-0.5"
+            className="text-xs font-semibold text-emerald-500 mt-0.5"
           >
             {completedDates.size} hari
           </Text>
@@ -202,7 +202,7 @@ export function DailyTaskHeatmap({
         <View className="mr-1.5 pt-4 gap-[3px]">
           {WEEKDAY_LABELS.map((lbl, idx) => (
             <View key={idx} className="h-[14px] justify-center">
-              <Text className="text-[9px] font-mono text-zinc-400 dark:text-zinc-500 w-5">
+              <Text className="text-[9px] text-zinc-400 dark:text-zinc-500 w-5">
                 {lbl}
               </Text>
             </View>
@@ -222,7 +222,7 @@ export function DailyTaskHeatmap({
                   {monthByCol.has(colIdx) ? (
                     <Text
                       numberOfLines={1}
-                      className="text-[9px] font-mono text-zinc-400 dark:text-zinc-500 w-7"
+                      className="text-[9px] text-zinc-400 dark:text-zinc-500 w-7"
                     >
                       {monthByCol.get(colIdx)}
                     </Text>
@@ -279,7 +279,7 @@ export function DailyTaskHeatmap({
       <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-black/5 dark:border-white/5">
         <Text
           style={{ fontVariant: ['tabular-nums'] }}
-          className="text-[10.5px] font-mono text-zinc-500 dark:text-zinc-400"
+          className="text-[10.5px] text-zinc-500 dark:text-zinc-400"
         >
           {selectedIso
             ? `${formatDisplayDate(selectedIso)} · ${

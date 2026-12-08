@@ -211,7 +211,7 @@ export function DateRangePickerField({
           <Text
             numberOfLines={1}
             style={{ fontVariant: ['tabular-nums'] }}
-            className={`${compact ? 'text-xs' : 'text-[13px]'} font-mono flex-1 ${
+            className={`${compact ? 'text-xs' : 'text-[13px]'} flex-1 ${
               hasValue
                 ? 'text-zinc-900 dark:text-[#F4F4F5]'
                 : 'text-zinc-400 dark:text-zinc-500'
@@ -254,10 +254,10 @@ export function DateRangePickerField({
                 </Text>
                 <Text className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
                   {!draftStart
-                    ? 'Pilih tarikh mula dan tarikh tamat'
+                    ? 'Pilih tarikh mula & tamat'
                     : !draftEnd
-                    ? 'Pilih tarikh tamat (atau tekan Guna untuk 1 hari)'
-                    : 'Julat tarikh dipilih'}
+                    ? 'Pilih tarikh tamat atau tekan Guna'
+                    : 'Julat dipilih'}
                 </Text>
               </View>
               <Pressable onPress={() => setOpen(false)} className="p-1">
@@ -273,7 +273,7 @@ export function DateRangePickerField({
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className={`text-xs font-mono mt-0.5 ${
+                  className={`text-xs mt-0.5 ${
                     draftStart
                       ? 'text-zinc-900 dark:text-[#F4F4F5] font-semibold'
                       : 'text-zinc-400 dark:text-zinc-600'
@@ -291,7 +291,7 @@ export function DateRangePickerField({
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className={`text-xs font-mono mt-0.5 ${
+                  className={`text-xs mt-0.5 ${
                     draftEnd
                       ? 'text-zinc-900 dark:text-[#F4F4F5] font-semibold'
                       : 'text-zinc-400 dark:text-zinc-600'
@@ -418,7 +418,7 @@ export function DateRangePickerField({
                         >
                           <Text
                             style={{ fontVariant: ['tabular-nums'] }}
-                            className={`text-[13px] font-mono ${
+                            className={`text-[13px] ${
                               isEndpoint
                                 ? 'text-white dark:text-[#0A0A0B] font-semibold'
                                 : isInRange

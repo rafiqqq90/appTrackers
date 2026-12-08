@@ -62,8 +62,17 @@ function parseBackupPayload(rawJson: string): AppBackupData {
   };
 }
 
-function writeList(key: string, items: unknown[]): void {
-  globalThis.localStorage?.setItem(key, JSON.stringify(items));
+function replaceForUser(key: string, userId: string, nextForUser: any[]): void {
+  try {
+    const raw = globalThis.localStorage?.getItem(key);
+    const existing = raw ? JSON.parse(raw) : [];
+    const others = Array.isArray(existing)
+      ? existing.filter((item: any) => item?.userId !== userId)
+      : [];
+    globalThis.localStorage?.setItem(key, JSON.stringify([...others, ...nextForUser]));
+  } catch {
+    globalThis.localStorage?.setItem(key, JSON.stringify(nextForUser));
+  }
 }
 
 export const backupService = {
@@ -96,7 +105,7 @@ export const backupService = {
       parentId: f.parentId ?? null,
       sortOrder: f.sortOrder ?? 0,
       createdAt: f.createdAt || now,
-      updatedAt: f.updatedAt || now,
+      updatedAt: now,
       deletedAt: null,
       isSynced: false,
     }));
@@ -108,7 +117,7 @@ export const backupService = {
       daysOfWeek: Array.isArray(t.daysOfWeek) ? t.daysOfWeek : [],
       isActive: t.isActive !== false,
       createdAt: t.createdAt || now,
-      updatedAt: t.updatedAt || now,
+      updatedAt: now,
       deletedAt: null,
       isSynced: false,
     }));
@@ -121,7 +130,7 @@ export const backupService = {
         userId,
         status: c.status ?? 'completed',
         createdAt: c.createdAt || now,
-        updatedAt: c.updatedAt || now,
+        updatedAt: now,
         deletedAt: null,
         isSynced: false,
       }));
@@ -135,7 +144,7 @@ export const backupService = {
       alertDaysBefore: Array.isArray(s.alertDaysBefore) ? s.alertDaysBefore : [7, 3, 1],
       status: s.status ?? 'active',
       createdAt: s.createdAt || now,
-      updatedAt: s.updatedAt || now,
+      updatedAt: now,
       deletedAt: null,
       isSynced: false,
     }));
@@ -147,7 +156,7 @@ export const backupService = {
       category: e.category ?? 'Lain-lain',
       isPaid: e.isPaid !== false,
       createdAt: e.createdAt || now,
-      updatedAt: e.updatedAt || now,
+      updatedAt: now,
       deletedAt: null,
       isSynced: false,
     }));
@@ -158,7 +167,7 @@ export const backupService = {
       currency: i.currency ?? 'MYR',
       category: i.category ?? 'Gaji',
       createdAt: i.createdAt || now,
-      updatedAt: i.updatedAt || now,
+      updatedAt: now,
       deletedAt: null,
       isSynced: false,
     }));
@@ -175,7 +184,7 @@ export const backupService = {
         isSettled,
         history: Array.isArray(d.history) ? d.history : [],
         createdAt: d.createdAt || now,
-        updatedAt: d.updatedAt || now,
+        updatedAt: now,
         deletedAt: null,
         isSynced: false,
       };
@@ -186,19 +195,19 @@ export const backupService = {
       userId,
       tags: Array.isArray(entry.tags) ? entry.tags : [],
       createdAt: entry.createdAt || now,
-      updatedAt: entry.updatedAt || now,
+      updatedAt: now,
       deletedAt: null,
       isSynced: false,
     }));
 
-    writeList(KEYS.taskFolders, normalizedFolders);
-    writeList(KEYS.tasks, normalizedTasks);
-    writeList(KEYS.taskCompletions, normalizedCompletions);
-    writeList(KEYS.subscriptions, normalizedSubs);
-    writeList(KEYS.expenses, normalizedExpenses);
-    writeList(KEYS.incomes, normalizedIncomes);
-    writeList(KEYS.debts, normalizedDebts);
-    writeList(KEYS.diaryEntries, normalizedDiary);
+    replaceForUser(KEYS.taskFolders, userId, normalizedFolders);
+    replaceForUser(KEYS.tasks, userId, normalizedTasks);
+    replaceForUser(KEYS.taskCompletions, userId, normalizedCompletions);
+    replaceForUser(KEYS.subscriptions, userId, normalizedSubs);
+    replaceForUser(KEYS.expenses, userId, normalizedExpenses);
+    replaceForUser(KEYS.incomes, userId, normalizedIncomes);
+    replaceForUser(KEYS.debts, userId, normalizedDebts);
+    replaceForUser(KEYS.diaryEntries, userId, normalizedDiary);
 
     return {
       taskFolders: normalizedFolders.length,

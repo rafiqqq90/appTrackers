@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text,
   TextInput,
@@ -12,6 +15,8 @@ import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { DatePickerField } from '../components/DatePickerField';
 import { FormModal } from '../components/FormModal';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
+import { PullRefreshSpacer } from '../components/PullRefreshSpacer';
+import { useScreenRefresh } from '../hooks/useScreenRefresh';
 import { useAppStore } from '../store/useAppStore';
 import type { DiaryEntry } from '../types/models';
 import { formatDisplayDate } from '../utils/formatters';
@@ -22,6 +27,15 @@ import { useThemeColors } from '../theme/useTheme';
 export function DiaryScreen() {
   const { isDark, colors } = useThemeColors();
   const { fabIcon, fabBottom, iconSm } = useResponsive();
+  const {
+    scrollViewRef,
+    isRefreshing,
+    pullDistance,
+    pullProgress,
+    handleRefresh,
+    onScroll,
+    webPullHandlers,
+  } = useScreenRefresh('Diari');
   const diaryEntries = useAppStore((s) => s.diaryEntries);
   const addDiaryEntry = useAppStore((s) => s.addDiaryEntry);
   const updateDiaryEntry = useAppStore((s) => s.updateDiaryEntry);
@@ -121,7 +135,7 @@ export function DiaryScreen() {
         subtitle={`${diaryEntries.length} catatan`}
       />
 
-      <View className="px-4 md:px-6 pt-3 pb-1 max-w-2xl md:max-w-3xl lg:max-w-4xl w-full self-center">
+      <View className="px-4 md:px-6 pt-3 pb-1 w-full">
         <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-3.5 h-10 md:h-11">
           <Search size={iconSm} color={colors.icon} strokeWidth={1.8} />
           <TextInput
@@ -139,9 +153,31 @@ export function DiaryScreen() {
         </View>
       </View>
 
+      <PullRefreshSpacer
+        pullDistance={pullDistance}
+        pullProgress={pullProgress}
+        isRefreshing={isRefreshing}
+      />
+
       <ScrollView
+        ref={scrollViewRef}
         className="flex-1"
-        contentContainerClassName="px-4 md:px-6 pt-2.5 pb-28 gap-3 max-w-2xl md:max-w-3xl lg:max-w-4xl w-full self-center"
+        bounces
+        decelerationRate="normal"
+        overScrollMode="always"
+        showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        {...webPullHandlers}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={colors.icon}
+            colors={[colors.iconStrong]}
+          />
+        }
+        contentContainerClassName="px-4 md:px-6 pt-2 pb-28 gap-3 w-full"
       >
         {filteredEntries.length === 0 ? (
           <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center mt-2">
@@ -149,7 +185,7 @@ export function DiaryScreen() {
               {query ? 'Tiada catatan sepadan' : 'Belum ada catatan diari'}
             </Text>
             <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-              Catat aktiviti dan refleksi harian anda pada bila-bila masa walaupun tanpa internet.
+              Tekan + untuk tambah catatan.
             </Text>
           </View>
         ) : (
@@ -166,7 +202,7 @@ export function DiaryScreen() {
                     <View className="flex-row items-center gap-2">
                       <Text
                         style={{ fontVariant: ['tabular-nums'] }}
-                        className="text-xs font-mono font-semibold text-zinc-800 dark:text-zinc-200"
+                        className="text-xs font-semibold text-zinc-800 dark:text-zinc-200"
                       >
                         {formatDisplayDate(group.dateIso)}
                       </Text>
@@ -181,7 +217,7 @@ export function DiaryScreen() {
 
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
-                      className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+                      className="text-[11px] text-zinc-400 dark:text-zinc-500"
                     >
                       {group.items.length} catatan
                     </Text>
@@ -221,7 +257,7 @@ export function DiaryScreen() {
                               key={tag}
                               className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]"
                             >
-                              <Text className="text-[10.5px] font-mono text-zinc-500 dark:text-zinc-400">
+                              <Text className="text-[10.5px] text-zinc-500 dark:text-zinc-400">
                                 #{tag}
                               </Text>
                             </View>

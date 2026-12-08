@@ -293,7 +293,7 @@ export function FinanceAnalyticsView({
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+            className="text-[11px] text-zinc-400 dark:text-zinc-500"
           >
             {monthIncomeTotal > 0
               ? `${outflowRatio}% daripada pendapatan`
@@ -303,13 +303,12 @@ export function FinanceAnalyticsView({
 
         <Text
           style={{ fontVariant: ['tabular-nums'] }}
-          className={`text-xl md:text-2xl lg:text-[26px] font-bold font-mono mt-1 ${
+          className={`text-xl md:text-2xl lg:text-[26px] font-bold mt-1 ${
             netBalance >= 0
               ? 'text-emerald-600 dark:text-emerald-400'
               : 'text-red-600 dark:text-red-400'
           }`}
         >
-          {netBalance >= 0 ? '+' : '-'}
           {formatCurrency(Math.abs(netBalance))}
         </Text>
 
@@ -331,7 +330,7 @@ export function FinanceAnalyticsView({
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
-              className="text-[12.5px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5"
+              className="text-[12.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
             >
               {formatCurrency(monthIncomeTotal)}
             </Text>
@@ -339,11 +338,11 @@ export function FinanceAnalyticsView({
 
           <View className="flex-1 items-end">
             <Text className="text-[10.5px] text-zinc-500 dark:text-zinc-400">
-              Perbelanjaan
+              Pengeluaran
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
-              className="text-[12.5px] font-mono font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+              className="text-[12.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
             >
               {formatCurrency(totalOutflow)}
             </Text>
@@ -400,7 +399,7 @@ export function FinanceAnalyticsView({
           <View className="py-6 items-center">
             <PieChart size={22} color={colors.icon} />
             <Text className="text-xs text-zinc-500 dark:text-zinc-400 mt-2 text-center">
-              Belum ada rekod {donutScope === 'combined' ? 'komitmen atau perbelanjaan' : 'perbelanjaan'} pada bulan ini.
+              Belum ada pengeluaran
             </Text>
           </View>
         ) : (
@@ -451,7 +450,7 @@ export function FinanceAnalyticsView({
                   </Text>
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-xs font-mono font-bold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+                    className="text-xs font-bold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
                   >
                     {formatCurrency(breakdownSegments.total)}
                   </Text>
@@ -480,13 +479,13 @@ export function FinanceAnalyticsView({
                     <View className="flex-row items-center gap-2 shrink-0">
                       <Text
                         style={{ fontVariant: ['tabular-nums'] }}
-                        className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500"
+                        className="text-[11px] text-zinc-400 dark:text-zinc-500"
                       >
                         {seg.percentage.toFixed(1)}%
                       </Text>
                       <Text
                         style={{ fontVariant: ['tabular-nums'] }}
-                        className="text-xs font-mono font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                        className="text-xs font-medium text-zinc-900 dark:text-[#F4F4F5]"
                       >
                         {formatCurrency(seg.amount)}
                       </Text>
@@ -526,7 +525,7 @@ export function FinanceAnalyticsView({
             <View className="flex-row items-center gap-1.5">
               <View className="w-2 h-2 rounded-sm bg-[#6366F1]" />
               <Text className="text-[10.5px] text-zinc-500 dark:text-zinc-400">
-                Perbelanjaan
+                Pengeluaran
               </Text>
             </View>
           </View>
@@ -616,7 +615,7 @@ export function FinanceAnalyticsView({
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className="text-[15px] font-semibold font-mono text-emerald-600 dark:text-emerald-400 mt-1"
+            className="text-[15px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1"
           >
             {formatCurrency(debtSummary.givenRemaining)}
           </Text>
@@ -630,7 +629,7 @@ export function FinanceAnalyticsView({
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className={`text-[15px] font-semibold font-mono mt-1 ${
+            className={`text-[15px] font-semibold mt-1 ${
               debtSummary.takenRemaining > 0
                 ? 'text-amber-600 dark:text-amber-400'
                 : 'text-zinc-900 dark:text-[#F4F4F5]'

@@ -159,7 +159,7 @@ export function DatePickerField({
           <Calendar size={compact ? 13 : 15} color={colors.icon} strokeWidth={1.8} />
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className={`${compact ? 'text-xs' : 'text-[13px]'} font-mono ${
+            className={`${compact ? 'text-xs' : 'text-[13px]'} ${
               hasValue
                 ? 'text-zinc-900 dark:text-[#F4F4F5]'
                 : 'text-zinc-400 dark:text-zinc-500'
@@ -200,7 +200,7 @@ export function DatePickerField({
                 <Text className="text-[15px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
                   Pilih Tarikh
                 </Text>
-                <Text className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 mt-0.5">
+                <Text className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
                   Format: dd/mm/yyyy
                 </Text>
               </View>
@@ -271,7 +271,7 @@ export function DatePickerField({
                         >
                           <Text
                             style={{ fontVariant: ['tabular-nums'] }}
-                            className={`text-[13px] font-mono ${
+                            className={`text-[13px] ${
                               isSelected
                                 ? 'text-white dark:text-[#0A0A0B] font-semibold'
                                 : isToday
@@ -297,7 +297,7 @@ export function DatePickerField({
               >
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-xs font-mono font-medium text-zinc-800 dark:text-zinc-200"
+                  className="text-xs font-medium text-zinc-800 dark:text-zinc-200"
                 >
                   Hari Ini ({formatDisplayDate(todayIso)})
                 </Text>

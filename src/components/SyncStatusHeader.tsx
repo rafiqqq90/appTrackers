@@ -11,7 +11,6 @@ import {
 import {
   CheckCircle2,
   Cloud,
-  CloudDownload,
   CloudUpload,
   Copy,
   Download,
@@ -19,17 +18,14 @@ import {
   LogOut,
   Upload,
 } from 'lucide-react-native';
+import Svg, { Path } from 'react-native-svg';
+import { BolehBossLogo } from './BolehBossLogo';
 import { FormModal } from './FormModal';
 import {
-  downloadBackupFromDrive,
-  findDriveBackupFile,
-  getSavedGoogleClientId,
-  saveGoogleClientId,
-  signInWithGoogleDrive,
-  uploadBackupToDrive,
-  type DriveAuthSession,
-  type DriveFileMeta,
-} from '../services/googleDriveService';
+  getSupabaseConfig,
+  isSupabaseConfigured,
+  saveSupabaseConfig,
+} from '../services/supabaseClient';
 import { useAppStore } from '../store/useAppStore';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
@@ -39,13 +35,29 @@ import { getLocalDateString } from '../utils/id';
 interface SyncStatusHeaderProps {
   title: string;
   subtitle?: string;
+  isRefreshing?: boolean;
+  pullProgress?: number;
+  fancyTitle?: boolean;
 }
 
-type BackupTab = 'drive' | 'file';
+type BackupTab = 'cloud' | 'file';
 
-export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
+export function SyncStatusHeader({
+  title,
+  subtitle,
+  isRefreshing = false,
+  pullProgress = 0,
+  fancyTitle = false,
+}: SyncStatusHeaderProps) {
   const { colors } = useThemeColors();
-  const { iconSm } = useResponsive();
+  const { width, isDesktop, isTablet, iconSm } = useResponsive();
+  const headerTitleSize = isDesktop
+    ? 28
+    : isTablet
+    ? 27
+    : width < 360
+    ? 23
+    : 26;
   const taskFolders = useAppStore((s) => s.taskFolders);
   const tasks = useAppStore((s) => s.tasks);
   const subscriptions = useAppStore((s) => s.subscriptions);
@@ -53,19 +65,28 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
   const incomes = useAppStore((s) => s.incomes);
   const debts = useAppStore((s) => s.debts);
   const diaryEntries = useAppStore((s) => s.diaryEntries);
+  const authEmail = useAppStore((s) => s.authEmail);
+  const isCloudConnected = useAppStore((s) => s.isCloudConnected);
+  const lastSyncedAt = useAppStore((s) => s.lastSyncedAt);
+  const initCloudAuth = useAppStore((s) => s.initCloudAuth);
+  const signInWithGoogleCloud = useAppStore((s) => s.signInWithGoogleCloud);
+  const signInCloud = useAppStore((s) => s.signInCloud);
+  const signUpCloud = useAppStore((s) => s.signUpCloud);
+  const signOutCloud = useAppStore((s) => s.signOutCloud);
+  const triggerSync = useAppStore((s) => s.triggerSync);
   const exportBackupJson = useAppStore((s) => s.exportBackupJson);
   const importBackupJson = useAppStore((s) => s.importBackupJson);
 
   const [modalVisible, setModalVisible] = useState(false);
-  const [activeTab, setActiveTab] = useState<BackupTab>('drive');
+  const [activeTab, setActiveTab] = useState<BackupTab>('cloud');
 
-  // Google Drive state
-  const [clientId, setClientId] = useState(() => getSavedGoogleClientId());
-  const [session, setSession] = useState<DriveAuthSession | null>(null);
-  const [driveFile, setDriveFile] = useState<DriveFileMeta | null>(null);
-  const [busyAction, setBusyAction] = useState<
-    'connect' | 'backup' | 'restore' | null
-  >(null);
+  // Supabase Cloud Sync state
+  const [sbUrl, setSbUrl] = useState(() => getSupabaseConfig().url);
+  const [sbAnonKey, setSbAnonKey] = useState(() => getSupabaseConfig().anonKey);
+  const [editingSbConfig, setEditingSbConfig] = useState(() => !isSupabaseConfigured());
+  const [cloudEmail, setCloudEmail] = useState('');
+  const [cloudPassword, setCloudPassword] = useState('');
+  const [cloudBusy, setCloudBusy] = useState<'google' | 'login' | 'signup' | 'sync' | 'logout' | null>(null);
 
   // Local file import state
   const [importText, setImportText] = useState('');
@@ -78,123 +99,103 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
   const financeTotalCount =
     incomes.length + subscriptions.length + expenses.length + debts.length;
 
-  const isSessionValid = Boolean(session && session.expiresAt > Date.now() + 30_000);
+  const handleSaveSbConfig = () => {
+    setStatusMsg(null);
+    if (!sbUrl.trim().startsWith('http') || !sbAnonKey.trim()) {
+      setStatusMsg({ type: 'error', text: 'Masukkan URL & Anon Key Supabase yang sah.' });
+      return;
+    }
+    saveSupabaseConfig(sbUrl, sbAnonKey);
+    initCloudAuth();
+    setEditingSbConfig(false);
+    setStatusMsg({ type: 'success', text: 'Tetapan Supabase disimpan.' });
+  };
+
+  const handleCloudGoogleLogin = async () => {
+    setStatusMsg(null);
+    setCloudBusy('google');
+    try {
+      await signInWithGoogleCloud();
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Gagal log masuk dengan Google.',
+      });
+    } finally {
+      setCloudBusy(null);
+    }
+  };
+
+  const handleCloudLogin = async () => {
+    setStatusMsg(null);
+    if (!cloudEmail.trim() || !cloudPassword) {
+      setStatusMsg({ type: 'error', text: 'Sila isi emel & kata laluan.' });
+      return;
+    }
+    setCloudBusy('login');
+    try {
+      await signInCloud(cloudEmail, cloudPassword);
+      setCloudPassword('');
+      setStatusMsg({ type: 'success', text: 'Log masuk berjaya. Auto-sync aktif.' });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Gagal log masuk.',
+      });
+    } finally {
+      setCloudBusy(null);
+    }
+  };
+
+  const handleCloudSignUp = async () => {
+    setStatusMsg(null);
+    if (!cloudEmail.trim() || cloudPassword.length < 6) {
+      setStatusMsg({ type: 'error', text: 'Emel sah & kata laluan minimum 6 aksara.' });
+      return;
+    }
+    setCloudBusy('signup');
+    try {
+      const msg = await signUpCloud(cloudEmail, cloudPassword);
+      setCloudPassword('');
+      setStatusMsg({ type: 'success', text: msg });
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Gagal daftar akaun.',
+      });
+    } finally {
+      setCloudBusy(null);
+    }
+  };
+
+  const handleCloudSyncNow = async () => {
+    setStatusMsg(null);
+    setCloudBusy('sync');
+    try {
+      await triggerSync();
+      setStatusMsg({ type: 'success', text: 'Data berjaya disegerakkan.' });
+    } catch {
+      setStatusMsg({ type: 'error', text: 'Gagal menyegerakkan data.' });
+    } finally {
+      setCloudBusy(null);
+    }
+  };
+
+  const handleCloudLogout = async () => {
+    setStatusMsg(null);
+    setCloudBusy('logout');
+    try {
+      await signOutCloud();
+      setStatusMsg({ type: 'success', text: 'Log keluar berjaya.' });
+    } finally {
+      setCloudBusy(null);
+    }
+  };
 
   const handleOpenModal = () => {
     setStatusMsg(null);
     setImportText('');
-    if (!clientId) {
-      setClientId(getSavedGoogleClientId());
-    }
     setModalVisible(true);
-  };
-
-  // --- Google Drive Handlers ---
-  const handleConnectDrive = async () => {
-    setStatusMsg(null);
-    setBusyAction('connect');
-    try {
-      saveGoogleClientId(clientId);
-      const nextSession = await signInWithGoogleDrive(clientId);
-      setSession(nextSession);
-
-      const existingFile = await findDriveBackupFile(nextSession.accessToken);
-      setDriveFile(existingFile);
-
-      setStatusMsg({
-        type: 'success',
-        text: nextSession.email
-          ? `Berjaya disambung ke Google Drive (${nextSession.email}).`
-          : 'Berjaya disambung ke Google Drive.',
-      });
-    } catch (err) {
-      setStatusMsg({
-        type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Gagal menyambung ke Google Drive.',
-      });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleDisconnect = () => {
-    setSession(null);
-    setDriveFile(null);
-    setStatusMsg(null);
-  };
-
-  const handleBackupToDrive = async () => {
-    if (!session || !isSessionValid) {
-      setStatusMsg({
-        type: 'error',
-        text: 'Sesi Google Drive telah tamat. Sila sambung semula.',
-      });
-      setSession(null);
-      return;
-    }
-
-    setStatusMsg(null);
-    setBusyAction('backup');
-    try {
-      const json = exportBackupJson();
-      const uploaded = await uploadBackupToDrive(session.accessToken, json);
-      setDriveFile(uploaded);
-      setStatusMsg({
-        type: 'success',
-        text: `Semua data Tugasan, Kewangan & Diari berjaya dibackup ke Google Drive (${uploaded.name}).`,
-      });
-    } catch (err) {
-      setStatusMsg({
-        type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Gagal memuat naik backup ke Google Drive.',
-      });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleRestoreFromDrive = async () => {
-    if (!session || !isSessionValid) {
-      setStatusMsg({
-        type: 'error',
-        text: 'Sesi Google Drive telah tamat. Sila sambung semula.',
-      });
-      setSession(null);
-      return;
-    }
-
-    setStatusMsg(null);
-    setBusyAction('restore');
-    try {
-      const { file, json } = await downloadBackupFromDrive(session.accessToken);
-      const summary = importBackupJson(json);
-      setDriveFile(file);
-      const financeImported =
-        summary.incomes +
-        summary.subscriptions +
-        summary.expenses +
-        summary.debts;
-      setStatusMsg({
-        type: 'success',
-        text: `Pulih berjaya! ${summary.tasks} tugasan (${summary.taskFolders} folder), ${financeImported} rekod kewangan, dan ${summary.diaryEntries} catatan diari telah dipulihkan dari Google Drive.`,
-      });
-    } catch (err) {
-      setStatusMsg({
-        type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Gagal memulihkan data dari Google Drive.',
-      });
-    } finally {
-      setBusyAction(null);
-    }
   };
 
   // --- File Export / Import Handlers ---
@@ -318,22 +319,25 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
 
   return (
     <>
-      <View className="relative z-40 flex-row items-center justify-between px-4 md:px-6 py-3 md:py-3.5 bg-[#F7F7F8]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md border-b border-zinc-200/80 dark:border-[#242428]">
-        <View className="flex-row items-baseline gap-2.5 flex-1 pr-3 min-w-0">
-          <Text
-            numberOfLines={1}
-            className="text-[18px] md:text-[20px] lg:text-[22px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5]"
-          >
-            {title}
-          </Text>
-          {subtitle ? (
+      <View className="relative z-40 flex-row items-center justify-between px-4 md:px-6 py-3 md:py-3.5 bg-[#F7F7F8]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md md:border-b md:border-zinc-200/80 md:dark:border-[#242428]">
+        <View className="flex-row items-center gap-2.5 flex-1 pr-3 min-w-0">
+          {fancyTitle ? (
+            <BolehBossLogo
+              title={title}
+              isRefreshing={isRefreshing}
+              pullProgress={pullProgress}
+            />
+          ) : (
             <Text
               numberOfLines={1}
-              className="text-xs md:text-[13px] font-mono tabular-nums text-zinc-500 dark:text-zinc-500 shrink"
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              style={{ fontSize: headerTitleSize }}
+              className="font-bold tracking-tight text-zinc-900 dark:text-[#F4F4F5]"
             >
-              {subtitle}
+              {title}
             </Text>
-          ) : null}
+          )}
         </View>
 
         <Pressable
@@ -344,18 +348,18 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
         >
           <Cloud
             size={iconSm}
-            color={isSessionValid ? colors.success : colors.iconStrong}
+            color={isCloudConnected ? colors.success : colors.iconStrong}
             strokeWidth={1.9}
           />
           <Text className="text-xs md:text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-            Backup
+            {isCloudConnected ? 'Synced' : 'Backup'}
           </Text>
         </Pressable>
       </View>
 
       <FormModal
         visible={modalVisible}
-        title="Backup & Pulih Data"
+        title="Sync & Backup Data"
         onClose={() => setModalVisible(false)}
       >
         {/* Current Data Summary */}
@@ -366,7 +370,7 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
-              className="text-xs font-mono font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+              className="text-xs font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
             >
               {tasks.length} · {taskFolders.length} folder
             </Text>
@@ -378,7 +382,7 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
-              className="text-xs font-mono font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+              className="text-xs font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
             >
               {financeTotalCount} rekod
             </Text>
@@ -390,34 +394,34 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
-              className="text-xs font-mono font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+              className="text-xs font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
             >
               {diaryEntries.length} catatan
             </Text>
           </View>
         </View>
 
-        {/* Mode Switcher: Google Drive | Fail (.json) */}
+        {/* Mode Switcher: Cloud Sync | Fail (.json) */}
         <View className="flex-row p-1 rounded-xl bg-zinc-100 dark:bg-[#101012] border border-zinc-200/80 dark:border-[#242428] mb-4">
           <Pressable
             onPress={() => {
-              setActiveTab('drive');
+              setActiveTab('cloud');
               setStatusMsg(null);
             }}
             className={`flex-1 py-2 rounded-lg items-center justify-center ${
-              activeTab === 'drive'
+              activeTab === 'cloud'
                 ? 'bg-white dark:bg-[#1C1C20] border border-zinc-200/80 dark:border-[#2A2A30]'
                 : ''
             }`}
           >
             <Text
               className={`text-xs font-semibold ${
-                activeTab === 'drive'
+                activeTab === 'cloud'
                   ? 'text-zinc-900 dark:text-[#F4F4F5]'
                   : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
-              Google Drive
+              Cloud Sync
             </Text>
           </Pressable>
 
@@ -468,44 +472,46 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
           </View>
         ) : null}
 
-        {activeTab === 'drive' ? (
-          /* ================= TAB 1: GOOGLE DRIVE ================= */
-          !isSessionValid ? (
+        {activeTab === 'cloud' ? (
+          /* ================= TAB 0: SUPABASE CLOUD SYNC ================= */
+          editingSbConfig ? (
             <View>
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Google OAuth Client ID
+                Supabase Project URL
               </Text>
               <TextInput
                 placeholderTextColor={colors.placeholder}
-                value={clientId}
-                onChangeText={setClientId}
+                value={sbUrl}
+                onChangeText={setSbUrl}
                 autoCapitalize="none"
                 autoCorrect={false}
-                placeholder="xxxxxxxxxx.apps.googleusercontent.com"
-                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-xs font-mono text-zinc-900 dark:text-[#F4F4F5] mb-2"
+                placeholder="https://xxxx.supabase.co"
+                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-xs text-zinc-900 dark:text-[#F4F4F5] mb-3"
               />
-              <Text className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-4 mb-4">
-                Dapatkan Client ID percuma di Google Cloud Console (aktifkan Google Drive API &amp; tambah URL aplikasi pada Authorized JavaScript origins).
+
+              <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                Supabase Anon Key
               </Text>
+              <TextInput
+                placeholderTextColor={colors.placeholder}
+                value={sbAnonKey}
+                onChangeText={setSbAnonKey}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="eyJhbGciOi..."
+                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-xs text-zinc-900 dark:text-[#F4F4F5] mb-3"
+              />
 
               <Pressable
-                onPress={() => void handleConnectDrive()}
-                disabled={busyAction !== null}
-                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 px-4 flex-row items-center justify-center gap-2"
+                onPress={handleSaveSbConfig}
+                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
               >
-                {busyAction === 'connect' ? (
-                  <ActivityIndicator size="small" color="#0A0A0B" />
-                ) : (
-                  <Cloud size={15} color="#0A0A0B" strokeWidth={2.1} />
-                )}
                 <Text className="text-[13px] font-semibold text-white dark:text-[#0A0A0B]">
-                  {busyAction === 'connect'
-                    ? 'Menyambung...'
-                    : 'Sambung Google Drive'}
+                  Simpan
                 </Text>
               </Pressable>
             </View>
-          ) : (
+          ) : isCloudConnected ? (
             <View>
               <View className="rounded-xl bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] px-3.5 py-3 mb-4">
                 <View className="flex-row items-center justify-between gap-2">
@@ -515,67 +521,156 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
                       numberOfLines={1}
                       className="text-xs font-medium text-zinc-900 dark:text-[#F4F4F5] flex-1"
                     >
-                      {session?.email || 'Google Drive Disambung'}
+                      {authEmail || 'Akaun Disambung'}
                     </Text>
                   </View>
 
                   <Pressable
-                    onPress={handleDisconnect}
-                    disabled={busyAction !== null}
+                    onPress={() => void handleCloudLogout()}
+                    disabled={cloudBusy !== null}
                     className="flex-row items-center gap-1 px-2 py-1 rounded-md bg-zinc-200/70 dark:bg-[#1C1C1F]"
                   >
                     <LogOut size={11} color={colors.iconStrong} />
                     <Text className="text-[10.5px] font-medium text-zinc-700 dark:text-zinc-300">
-                      Putus
+                      Keluar
                     </Text>
                   </Pressable>
                 </View>
 
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 mt-1.5"
+                  className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1.5"
                 >
-                  {driveFile?.modifiedTime
-                    ? `Backup terakhir: ${formatDisplayDateTime(driveFile.modifiedTime)}`
-                    : 'Belum ada fail backup (appTracker-backup.json) di Drive'}
+                  {lastSyncedAt
+                    ? `Realtime aktif · Sync: ${formatDisplayDateTime(lastSyncedAt)}`
+                    : 'Realtime aktif'}
                 </Text>
               </View>
 
-              <View className="gap-2.5">
+              <Pressable
+                onPress={() => void handleCloudSyncNow()}
+                disabled={cloudBusy !== null}
+                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 px-4 flex-row items-center justify-center gap-2"
+              >
+                {cloudBusy === 'sync' ? (
+                  <ActivityIndicator size="small" color="#0A0A0B" />
+                ) : (
+                  <CloudUpload size={15} color="#0A0A0B" strokeWidth={2.1} />
+                )}
+                <Text className="text-[13px] font-semibold text-white dark:text-[#0A0A0B]">
+                  {cloudBusy === 'sync' ? 'Menyegerakkan...' : 'Sync Sekarang'}
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View>
+              <Pressable
+                onPress={() => void handleCloudGoogleLogin()}
+                disabled={cloudBusy !== null}
+                className="bg-white dark:bg-[#1C1C20] border border-zinc-200 dark:border-[#2E2E36] rounded-lg py-3 px-4 flex-row items-center justify-center gap-2.5 mb-3.5"
+              >
+                {cloudBusy === 'google' ? (
+                  <ActivityIndicator size="small" color={colors.iconStrong} />
+                ) : (
+                  <Svg width={16} height={16} viewBox="0 0 24 24">
+                    <Path
+                      fill="#4285F4"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    />
+                    <Path
+                      fill="#34A853"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <Path
+                      fill="#FBBC05"
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"
+                    />
+                    <Path
+                      fill="#EA4335"
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                    />
+                  </Svg>
+                )}
+                <Text className="text-[13px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+                  {cloudBusy === 'google'
+                    ? 'Menyambung Google...'
+                    : 'Log Masuk dengan Google'}
+                </Text>
+              </Pressable>
+
+              <View className="flex-row items-center gap-2.5 mb-3.5">
+                <View className="flex-1 h-[1px] bg-black/10 dark:bg-white/10" />
+                <Text className="text-[10.5px] text-zinc-400 dark:text-zinc-500">
+                  atau emel
+                </Text>
+                <View className="flex-1 h-[1px] bg-black/10 dark:bg-white/10" />
+              </View>
+
+              <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                Emel
+              </Text>
+              <TextInput
+                placeholderTextColor={colors.placeholder}
+                value={cloudEmail}
+                onChangeText={setCloudEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="nama@emel.com"
+                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
+              />
+
+              <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                Kata Laluan
+              </Text>
+              <TextInput
+                placeholderTextColor={colors.placeholder}
+                value={cloudPassword}
+                onChangeText={setCloudPassword}
+                secureTextEntry
+                autoCapitalize="none"
+                placeholder="••••••••"
+                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13px] text-zinc-900 dark:text-[#F4F4F5] mb-4"
+              />
+
+              <View className="flex-row gap-2 mb-3">
                 <Pressable
-                  onPress={() => void handleBackupToDrive()}
-                  disabled={busyAction !== null}
-                  className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 px-4 flex-row items-center justify-center gap-2"
+                  onPress={() => void handleCloudLogin()}
+                  disabled={cloudBusy !== null}
+                  className="flex-1 bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center justify-center"
                 >
-                  {busyAction === 'backup' ? (
+                  {cloudBusy === 'login' ? (
                     <ActivityIndicator size="small" color="#0A0A0B" />
                   ) : (
-                    <CloudUpload size={15} color="#0A0A0B" strokeWidth={2.1} />
+                    <Text className="text-[13px] font-semibold text-white dark:text-[#0A0A0B]">
+                      Log Masuk
+                    </Text>
                   )}
-                  <Text className="text-[13px] font-semibold text-white dark:text-[#0A0A0B]">
-                    {busyAction === 'backup'
-                      ? 'Memuat naik backup...'
-                      : 'Backup ke Google Drive'}
-                  </Text>
                 </Pressable>
 
                 <Pressable
-                  onPress={() => void handleRestoreFromDrive()}
-                  disabled={busyAction !== null}
-                  className="bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200 dark:border-[#2A2A30] rounded-lg py-3 px-4 flex-row items-center justify-center gap-2"
+                  onPress={() => void handleCloudSignUp()}
+                  disabled={cloudBusy !== null}
+                  className="flex-1 bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200 dark:border-[#2A2A30] rounded-lg py-3 items-center justify-center"
                 >
-                  {busyAction === 'restore' ? (
+                  {cloudBusy === 'signup' ? (
                     <ActivityIndicator size="small" color={colors.iconStrong} />
                   ) : (
-                    <CloudDownload size={15} color={colors.iconStrong} strokeWidth={2.1} />
+                    <Text className="text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">
+                      Daftar
+                    </Text>
                   )}
-                  <Text className="text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">
-                    {busyAction === 'restore'
-                      ? 'Memulihkan data...'
-                      : 'Pulih dari Google Drive'}
-                  </Text>
                 </Pressable>
               </View>
+
+              <Pressable
+                onPress={() => setEditingSbConfig(true)}
+                className="py-1 items-center"
+              >
+                <Text className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                  Ubah Tetapan Supabase
+                </Text>
+              </Pressable>
             </View>
           )
         ) : (
@@ -587,7 +682,7 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
                 Eksport Fail Backup
               </Text>
               <Text className="text-[11.5px] text-zinc-500 dark:text-zinc-400 mb-3 leading-4">
-                Simpan semua Tugasan, Kewangan, dan Diari ke peranti anda dalam satu fail `.json`.
+                Simpan semua data ke fail `.json`.
               </Text>
 
               <View className="flex-row gap-2">
@@ -623,7 +718,7 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
                 Import Fail Backup
               </Text>
               <Text className="text-[11.5px] text-zinc-500 dark:text-zinc-400 mb-3 leading-4">
-                Pulihkan data daripada fail `.json`. Data semasa akan digantikan dengan data dalam fail backup.
+                Pulihkan data daripada fail `.json`.
               </Text>
 
               {Platform.OS === 'web' ? (
@@ -646,7 +741,7 @@ export function SyncStatusHeader({ title, subtitle }: SyncStatusHeaderProps) {
                 numberOfLines={4}
                 textAlignVertical="top"
                 placeholder="Atau tampal (paste) teks JSON backup di sini..."
-                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[11.5px] font-mono text-zinc-900 dark:text-[#F4F4F5] mb-3 min-h-[88px]"
+                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[11.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3 min-h-[88px]"
               />
 
               <Pressable

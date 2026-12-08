@@ -139,7 +139,7 @@ export const backupService = {
           name: f.name,
           sort_order: f.sortOrder ?? 0,
           created_at: f.createdAt || now,
-          updated_at: f.updatedAt || now,
+          updated_at: now,
           deleted_at: null,
           is_synced: 0,
         })

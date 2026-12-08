@@ -24,6 +24,7 @@ import { DiaryScreen } from '../screens/DiaryScreen';
 import { SubscriptionsScreen } from '../screens/SubscriptionsScreen';
 import { TasksScreen } from '../screens/TasksScreen';
 import { TodayScreen } from '../screens/TodayScreen';
+import { useAppStore } from '../store/useAppStore';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
@@ -235,6 +236,8 @@ function SidebarTabBar({
               });
               if (!isFocused && !event.defaultPrevented) {
                 navigation.navigate(route.name);
+              } else if (isFocused && !event.defaultPrevented) {
+                useAppStore.getState().requestTabRefresh(route.name);
               }
             };
 
@@ -460,15 +463,17 @@ function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
               ...prev,
               [targetRoute.key]: (prev[targetRoute.key] ?? 0) + 1,
             }));
-          }
-          if (targetRoute && targetIdx !== activeIndexRef.current) {
             const event = navigation.emit({
               type: 'tabPress',
               target: targetRoute.key,
               canPreventDefault: true,
             });
             if (!event.defaultPrevented) {
-              navigation.navigate(targetRoute.name);
+              if (targetIdx !== activeIndexRef.current) {
+                navigation.navigate(targetRoute.name);
+              } else {
+                useAppStore.getState().requestTabRefresh(targetRoute.name);
+              }
             }
           }
         },
