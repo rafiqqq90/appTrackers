@@ -11,18 +11,20 @@ import { useNavigation } from '@react-navigation/native';
 import {
   ArrowRight,
   BookOpen,
+  CalendarDays,
+  CalendarRange,
   Check,
   ChevronRight,
   Clock,
-  MoonStar,
-  Sun,
-  Sunrise,
+  Flame,
+  Repeat,
 } from 'lucide-react-native';
 import { ProgressRing } from '../components/ProgressRing';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
 import { useAppStore } from '../store/useAppStore';
-import type { Task } from '../types/models';
+import type { RecurrenceType, Task } from '../types/models';
 import {
+  calculateDailyStreak,
   daysUntilDate,
   formatCurrency,
   formatDisplayDate,
@@ -32,55 +34,53 @@ import {
 import { getLocalDateString } from '../utils/id';
 import { useThemeColors } from '../theme/useTheme';
 
-type TimeSlotKey = 'pagi' | 'petang' | 'malam' | 'sepanjang_hari';
+type RecurrenceGroupKey = 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'once';
 
-function classifyTimeSlot(startTime: string | null): TimeSlotKey {
-  if (!startTime) return 'sepanjang_hari';
-  const match = /^(\d{1,2}):(\d{2})/.exec(startTime.trim());
-  if (!match) return 'sepanjang_hari';
-  const hour = Number(match[1]);
-  if (hour < 12) return 'pagi';
-  if (hour < 19) return 'petang';
-  return 'malam';
-}
-
-const SLOT_META: Record<
-  TimeSlotKey,
-  { label: string; rangeLabel: string; Icon: typeof Sunrise; iconColor: string }
+const RECURRENCE_GROUP_META: Record<
+  RecurrenceGroupKey,
+  { label: string; Icon: typeof Repeat; iconColor: string }
 > = {
-  pagi: {
-    label: 'Pagi',
-    rangeLabel: '05:00 – 11:59',
-    Icon: Sunrise,
-    iconColor: '#F59E0B',
+  daily: {
+    label: 'Setiap Hari',
+    Icon: Repeat,
+    iconColor: '#10B981',
   },
-  petang: {
-    label: 'Petang',
-    rangeLabel: '12:00 – 18:59',
-    Icon: Sun,
+  weekly: {
+    label: 'Mingguan',
+    Icon: CalendarDays,
     iconColor: '#38BDF8',
   },
-  malam: {
-    label: 'Malam',
-    rangeLabel: '19:00 – 23:59',
-    Icon: MoonStar,
-    iconColor: '#939BF5',
+  biweekly: {
+    label: 'Dua Minggu',
+    Icon: CalendarDays,
+    iconColor: '#06B6D4',
   },
-  sepanjang_hari: {
-    label: 'Bila-bila Masa',
-    rangeLabel: 'Tanpa masa khusus',
+  monthly: {
+    label: 'Bulanan',
+    Icon: CalendarRange,
+    iconColor: '#818CF8',
+  },
+  once: {
+    label: 'Sekali',
     Icon: Clock,
     iconColor: '#71717A',
   },
 };
 
-const SLOT_ORDER: TimeSlotKey[] = ['pagi', 'petang', 'malam', 'sepanjang_hari'];
+const RECURRENCE_GROUP_ORDER: RecurrenceGroupKey[] = [
+  'daily',
+  'weekly',
+  'biweekly',
+  'monthly',
+  'once',
+];
 
 export function TodayScreen() {
   const { colors } = useThemeColors();
   const navigation = useNavigation<any>();
   const tasks = useAppStore((s) => s.tasks);
   const todayCompletions = useAppStore((s) => s.todayCompletions);
+  const allCompletions = useAppStore((s) => s.allCompletions);
   const subscriptions = useAppStore((s) => s.subscriptions);
   const debts = useAppStore((s) => s.debts);
   const syncState = useAppStore((s) => s.syncState);
@@ -101,27 +101,43 @@ export function TodayScreen() {
     () => new Set(todayCompletions.map((c) => c.taskId)),
     [todayCompletions]
   );
+
+  const dailyStreakByTaskId = useMemo(() => {
+    const map = new Map<string, number>();
+    const todayIso = getLocalDateString();
+    for (const t of tasks) {
+      if (t.recurrenceType === 'daily') {
+        map.set(t.id, calculateDailyStreak(t.id, allCompletions, todayIso));
+      }
+    }
+    return map;
+  }, [tasks, allCompletions]);
   const completedCount = todayTasks.filter((t) => completedIds.has(t.id)).length;
   const remainingCount = Math.max(0, todayTasks.length - completedCount);
   const progressRatio = todayTasks.length > 0 ? completedCount / todayTasks.length : 0;
   const progressPct = Math.round(progressRatio * 100);
 
   const groupedTasks = useMemo(() => {
-    const buckets: Record<TimeSlotKey, Task[]> = {
-      pagi: [],
-      petang: [],
-      malam: [],
-      sepanjang_hari: [],
+    const buckets: Record<RecurrenceGroupKey, Task[]> = {
+      daily: [],
+      weekly: [],
+      biweekly: [],
+      monthly: [],
+      once: [],
     };
     for (const task of todayTasks) {
-      buckets[classifyTimeSlot(task.startTime)].push(task);
+      if (completedIds.has(task.id)) {
+        continue;
+      }
+      const key: RecurrenceType = task.recurrenceType;
+      buckets[key].push(task);
     }
-    return SLOT_ORDER.filter((k) => buckets[k].length > 0).map((k) => ({
+    return RECURRENCE_GROUP_ORDER.filter((k) => buckets[k].length > 0).map((k) => ({
       key: k,
-      meta: SLOT_META[k],
+      meta: RECURRENCE_GROUP_META[k],
       items: buckets[k],
     }));
-  }, [todayTasks]);
+  }, [todayTasks, completedIds]);
 
   const upcomingSubs = useMemo(() => {
     const todayIso = getLocalDateString();
@@ -230,11 +246,11 @@ export function TodayScreen() {
           </View>
         </View>
 
-        {/* 2. Jadual Blok Masa Hari Ini — Unified Grouped List (Pagi / Petang / Malam) */}
+        {/* 2. Tugasan Belum Selesai — Grouped by Recurrence */}
         <View>
           <View className="flex-row items-center justify-between px-0.5 mb-2">
             <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-              Jadual Blok Masa Hari Ini
+              Tugasan Belum Selesai
             </Text>
             <Pressable
               onPress={() => navigation.navigate('Tugasan')}
@@ -247,13 +263,17 @@ export function TodayScreen() {
             </Pressable>
           </View>
 
-          {todayTasks.length === 0 ? (
+          {groupedTasks.length === 0 ? (
             <View className="bg-white dark:bg-[#141416] rounded-xl px-4 py-5 border border-zinc-200/90 dark:border-[#242428] items-center">
               <Text className="text-[13.5px] font-medium text-zinc-700 dark:text-zinc-300">
-                Tiada tugasan dijadualkan hari ini
+                {todayTasks.length > 0
+                  ? 'Semua tugasan hari ini sudah selesai'
+                  : 'Tiada tugasan dijadualkan hari ini'}
               </Text>
               <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                Tambah rutin harian atau blok masa di tab Tugasan.
+                {todayTasks.length > 0
+                  ? 'Kerja bagus! Semua tugasan anda untuk hari ini telah diselesaikan.'
+                  : 'Tambah rutin harian atau blok masa di tab Tugasan.'}
               </Text>
             </View>
           ) : (
@@ -264,9 +284,7 @@ export function TodayScreen() {
                 style={{ maxHeight: 280 }}
               >
               {groupedTasks.map((group, groupIdx) => {
-                const SlotIcon = group.meta.Icon;
-                const showGroupHeader =
-                  groupedTasks.length > 1 || group.key !== 'sepanjang_hari';
+                const GroupIcon = group.meta.Icon;
 
                 return (
                   <View
@@ -277,25 +295,27 @@ export function TodayScreen() {
                         : ''
                     }
                   >
-                    {showGroupHeader ? (
-                      <View className="px-4 py-1.5 bg-zinc-50/90 dark:bg-[#101012] border-b border-black/5 dark:border-white/5 flex-row items-center justify-between">
-                        <View className="flex-row items-center gap-1.5">
-                          <SlotIcon size={12} color={group.meta.iconColor} strokeWidth={2} />
-                          <Text className="text-[10.5px] font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                            {group.meta.label}
-                          </Text>
-                        </View>
-                        <Text
-                          style={{ fontVariant: ['tabular-nums'] }}
-                          className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500"
-                        >
-                          {group.meta.rangeLabel}
+                    <View className="px-4 py-1.5 bg-zinc-50/90 dark:bg-[#101012] border-b border-black/5 dark:border-white/5 flex-row items-center justify-between">
+                      <View className="flex-row items-center gap-1.5">
+                        <GroupIcon size={12} color={group.meta.iconColor} strokeWidth={2} />
+                        <Text className="text-[10.5px] font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                          {group.meta.label}
                         </Text>
                       </View>
-                    ) : null}
+                      <Text
+                        style={{ fontVariant: ['tabular-nums'] }}
+                        className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500"
+                      >
+                        {group.items.length}
+                      </Text>
+                    </View>
 
                     {group.items.map((task, idx) => {
                       const isDone = completedIds.has(task.id);
+                      const streak =
+                        task.recurrenceType === 'daily'
+                          ? dailyStreakByTaskId.get(task.id) ?? 0
+                          : 0;
                       return (
                         <Pressable
                           key={task.id}
@@ -320,16 +340,29 @@ export function TodayScreen() {
                             </View>
 
                             <View className="flex-1 min-w-0">
-                              <Text
-                                numberOfLines={1}
-                                className={`text-[13.5px] font-medium ${
-                                  isDone
-                                    ? 'line-through text-zinc-400 dark:text-zinc-500'
-                                    : 'text-zinc-900 dark:text-[#F4F4F5]'
-                                }`}
-                              >
-                                {task.title}
-                              </Text>
+                              <View className="flex-row items-center gap-1.5 flex-wrap">
+                                <Text
+                                  numberOfLines={1}
+                                  className={`text-[13.5px] font-medium ${
+                                    isDone
+                                      ? 'line-through text-zinc-400 dark:text-zinc-500'
+                                      : 'text-zinc-900 dark:text-[#F4F4F5]'
+                                  }`}
+                                >
+                                  {task.title}
+                                </Text>
+                                {streak > 0 ? (
+                                  <View className="flex-row items-center gap-0.5 px-1.5 py-0.5 rounded bg-orange-500/10 border border-orange-500/25">
+                                    <Flame size={10} color="#F97316" strokeWidth={2.2} />
+                                    <Text
+                                      style={{ fontVariant: ['tabular-nums'] }}
+                                      className="text-[10px] font-mono font-semibold text-orange-600 dark:text-orange-400"
+                                    >
+                                      {streak}h
+                                    </Text>
+                                  </View>
+                                ) : null}
+                              </View>
                               {task.description ? (
                                 <Text
                                   numberOfLines={1}

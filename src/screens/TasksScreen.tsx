@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
-  Modal,
   Pressable,
   ScrollView,
   Text,
@@ -14,6 +13,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Flame,
   Folder,
   FolderPlus,
   MoreVertical,
@@ -22,12 +22,19 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
+import { DailyTaskHeatmap } from '../components/DailyTaskHeatmap';
 import { DraggableFolderList } from '../components/DraggableFolderList';
+import { FormModal } from '../components/FormModal';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
 import { TimePickerField } from '../components/TimePickerField';
 import { useAppStore } from '../store/useAppStore';
 import type { RecurrenceType, Task, TaskFolder } from '../types/models';
-import { formatDaysOfWeek, formatMonthlyDays } from '../utils/formatters';
+import {
+  calculateDailyStreak,
+  formatDaysOfWeek,
+  formatMonthlyDays,
+} from '../utils/formatters';
+import { getLocalDateString } from '../utils/id';
 import { useThemeColors } from '../theme/useTheme';
 
 const RECURRENCE_OPTIONS: { value: RecurrenceType; label: string }[] = [
@@ -67,6 +74,7 @@ export function TasksScreen() {
   const taskFolders = useAppStore((s) => s.taskFolders);
   const tasks = useAppStore((s) => s.tasks);
   const todayCompletions = useAppStore((s) => s.todayCompletions);
+  const allCompletions = useAppStore((s) => s.allCompletions);
   const addTaskFolder = useAppStore((s) => s.addTaskFolder);
   const updateTaskFolder = useAppStore((s) => s.updateTaskFolder);
   const reorderTaskFolders = useAppStore((s) => s.reorderTaskFolders);
@@ -80,6 +88,34 @@ export function TasksScreen() {
     () => new Set(todayCompletions.map((c) => c.taskId)),
     [todayCompletions]
   );
+
+  const dailyStreakByTaskId = useMemo(() => {
+    const map = new Map<string, number>();
+    const todayIso = getLocalDateString();
+    for (const t of tasks) {
+      if (t.recurrenceType === 'daily') {
+        map.set(t.id, calculateDailyStreak(t.id, allCompletions, todayIso));
+      }
+    }
+    return map;
+  }, [tasks, allCompletions]);
+
+  const renderStreakBadge = (task: Task) => {
+    if (task.recurrenceType !== 'daily') return null;
+    const streak = dailyStreakByTaskId.get(task.id) ?? 0;
+    if (streak <= 0) return null;
+    return (
+      <View className="flex-row items-center gap-0.5 px-1.5 py-0.5 rounded bg-orange-500/10 border border-orange-500/25">
+        <Flame size={10} color="#F97316" strokeWidth={2.2} />
+        <Text
+          style={{ fontVariant: ['tabular-nums'] }}
+          className="text-[10px] font-mono font-semibold text-orange-600 dark:text-orange-400"
+        >
+          {streak} hari
+        </Text>
+      </View>
+    );
+  };
 
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [isDraggingFolder, setIsDraggingFolder] = useState(false);
@@ -670,6 +706,7 @@ export function TasksScreen() {
                                     {recurrenceLabel}
                                   </Text>
                                 </View>
+                                {renderStreakBadge(task)}
                               </View>
 
                               {folderPath ? (
@@ -788,6 +825,7 @@ export function TasksScreen() {
                                   {recurrenceLabel}
                                 </Text>
                               </View>
+                              {renderStreakBadge(task)}
                             </View>
 
                             {folderPath ? (
@@ -887,6 +925,7 @@ export function TasksScreen() {
                                   {recurrenceLabel}
                                 </Text>
                               </View>
+                              {renderStreakBadge(task)}
                             </View>
 
                             {folderPath ? (
@@ -1030,6 +1069,7 @@ export function TasksScreen() {
                                     {recurrenceLabel}
                                   </Text>
                                 </View>
+                                {renderStreakBadge(task)}
                               </View>
 
                               {task.description ? (
@@ -1207,6 +1247,7 @@ export function TasksScreen() {
                                   {recurrenceLabel}
                                 </Text>
                               </View>
+                              {renderStreakBadge(task)}
                             </View>
 
                             {task.description ? (
@@ -1258,7 +1299,7 @@ export function TasksScreen() {
       ) : null}
 
       {/* Expandable Floating Action Button (works on both Root & Subfolders) */}
-      <View className="absolute bottom-[72px] right-4 items-end gap-2.5">
+      <View className="absolute bottom-[88px] right-4 items-end gap-2.5">
         {fabMounted ? (
           <>
             <Animated.View
@@ -1359,28 +1400,19 @@ export function TasksScreen() {
         </Pressable>
       </View>
 
-      {/* Modal Tambah / Sunting Folder */}
-      <Modal
+      {/* Modal Tambah / Kemas Kini Folder */}
+      <FormModal
         visible={folderModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setFolderModalVisible(false)}
+        title={
+          editingFolderId
+            ? 'Kemas Kini Folder'
+            : currentFolder
+            ? `Subfolder dalam "${currentFolder.name}"`
+            : 'Folder Baru'
+        }
+        onClose={() => setFolderModalVisible(false)}
+        scrollable={false}
       >
-        <View className="flex-1 justify-end bg-black/50">
-          <View className="bg-white dark:bg-[#141416] border-t border-zinc-200 dark:border-[#242428] rounded-t-2xl p-5 pb-8">
-            <View className="flex-row items-center justify-between mb-4">
-              <Text className="text-base font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                {editingFolderId
-                  ? 'Kemas Kini Folder'
-                  : currentFolder
-                  ? `Subfolder dalam "${currentFolder.name}"`
-                  : 'Folder Baru'}
-              </Text>
-              <Pressable onPress={() => setFolderModalVisible(false)} className="p-1">
-                <X size={18} color={colors.icon} />
-              </Pressable>
-            </View>
-
             <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
               Nama Folder
             </Text>
@@ -1414,32 +1446,14 @@ export function TasksScreen() {
                 </Pressable>
               ) : null}
             </View>
-          </View>
-        </View>
-      </Modal>
+      </FormModal>
 
-      {/* Modal Tambah / Sunting Tugasan */}
-      <Modal
+      {/* Modal Tambah / Kemas Kini Tugasan */}
+      <FormModal
         visible={taskModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setTaskModalVisible(false)}
+        title={editingTaskId ? 'Kemas Kini Tugasan' : 'Tugasan Baru'}
+        onClose={() => setTaskModalVisible(false)}
       >
-        <View className="flex-1 justify-end bg-black/50">
-          <View className="bg-white dark:bg-[#141416] border-t border-zinc-200 dark:border-[#242428] rounded-t-2xl max-h-[90%]">
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerClassName="p-5 pb-8"
-            >
-            <View className="flex-row items-center justify-between mb-4">
-              <Text className="text-base font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                {editingTaskId ? 'Kemas Kini Tugasan' : 'Tugasan Baru'}
-              </Text>
-              <Pressable onPress={() => setTaskModalVisible(false)} className="p-1">
-                <X size={18} color={colors.icon} />
-              </Pressable>
-            </View>
-
             <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
               Nama Tugasan
             </Text>
@@ -1592,6 +1606,13 @@ export function TasksScreen() {
               </View>
             </View>
 
+            {editingTaskId && recurrence === 'daily' ? (
+              <DailyTaskHeatmap
+                taskId={editingTaskId}
+                completions={allCompletions}
+              />
+            ) : null}
+
             <View className="gap-2">
               <Pressable
                 onPress={handleSaveTask}
@@ -1618,10 +1639,7 @@ export function TasksScreen() {
                 </Pressable>
               ) : null}
             </View>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </FormModal>
     </SafeAreaView>
   );
 }

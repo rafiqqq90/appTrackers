@@ -162,6 +162,21 @@ export const taskRepository = {
       .run();
   },
 
+  getAllCompletions(userId: string): TaskCompletion[] {
+    const rows = db
+      .select()
+      .from(taskCompletions)
+      .where(
+        and(
+          eq(taskCompletions.user_id, userId),
+          isNull(taskCompletions.deleted_at)
+        )
+      )
+      .all();
+
+    return rows.map(mapCompletionRow);
+  },
+
   getCompletionsForDate(userId: string, scheduledDate: string): TaskCompletion[] {
     const rows = db
       .select()

@@ -93,6 +93,12 @@ export const taskRepository = {
     writeList(TASKS_KEY, all);
   },
 
+  getAllCompletions(userId: string): TaskCompletion[] {
+    return readList<TaskCompletion>(COMPLETIONS_KEY).filter(
+      (c) => c.userId === userId && !c.deletedAt
+    );
+  },
+
   getCompletionsForDate(userId: string, scheduledDate: string): TaskCompletion[] {
     return readList<TaskCompletion>(COMPLETIONS_KEY).filter(
       (c) =>

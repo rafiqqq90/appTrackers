@@ -30,9 +30,9 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
 }));
 
-/** Call once at app start to restore the saved theme preference. */
+/** Call once at app start to enforce Dark Mode across the app. */
 export function initializeTheme() {
-  useThemeStore.getState().setMode(readStoredMode());
+  useThemeStore.getState().setMode('dark');
 }
 
 const lightColors = {
@@ -81,7 +81,5 @@ export type ThemeColors = typeof lightColors;
 
 /** Resolved colors for places that need raw values (icons, navigation, SVG, etc). */
 export function useThemeColors() {
-  const { colorScheme: scheme } = useColorScheme();
-  const isDark = scheme === 'dark';
-  return { isDark, colors: isDark ? darkColors : lightColors };
+  return { isDark: true, colors: darkColors };
 }

@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   Text,
@@ -10,6 +9,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Plus, Search, Trash2, X } from 'lucide-react-native';
 import { DatePickerField } from '../components/DatePickerField';
+import { FormModal } from '../components/FormModal';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
 import { useAppStore } from '../store/useAppStore';
 import type { DiaryEntry } from '../types/models';
@@ -236,29 +236,17 @@ export function DiaryScreen() {
       {/* Minimalist FAB */}
       <Pressable
         onPress={openCreateModal}
-        className="absolute bottom-[72px] right-4 w-11 h-11 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
+        className="absolute bottom-[88px] right-4 w-11 h-11 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
       >
         <Plus size={20} color={fabIconColor} />
       </Pressable>
 
-      {/* Modal Tambah / Sunting Catatan */}
-      <Modal
+      {/* Modal Tambah / Kemas Kini Catatan */}
+      <FormModal
         visible={modalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setModalVisible(false)}
+        title={editingId ? 'Kemas Kini Catatan' : 'Catatan Baru'}
+        onClose={() => setModalVisible(false)}
       >
-        <View className="flex-1 justify-end bg-black/50">
-          <View className="bg-white dark:bg-[#141416] border-t border-zinc-200 dark:border-[#242428] rounded-t-2xl p-5 pb-8">
-            <View className="flex-row items-center justify-between mb-4">
-              <Text className="text-base font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                {editingId ? 'Kemas Kini Catatan' : 'Catatan Baru'}
-              </Text>
-              <Pressable onPress={() => setModalVisible(false)} className="p-1">
-                <X size={18} color={colors.icon} />
-              </Pressable>
-            </View>
-
             <View className="flex-row gap-3 mb-3">
               <View className="flex-1">
                 <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
@@ -332,9 +320,7 @@ export function DiaryScreen() {
                 </Pressable>
               ) : null}
             </View>
-          </View>
-        </View>
-      </Modal>
+      </FormModal>
     </SafeAreaView>
   );
 }

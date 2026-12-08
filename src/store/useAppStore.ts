@@ -36,6 +36,7 @@ import {
   type CreateTaskInput,
   type UpdateTaskInput,
 } from '../repositories/taskRepository';
+import { backupService, type ImportSummary } from '../services/backupService';
 import { syncService } from '../services/syncService';
 import type {
   Debt,
@@ -64,6 +65,7 @@ interface AppStoreState {
   taskFolders: TaskFolder[];
   tasks: Task[];
   todayCompletions: TaskCompletion[];
+  allCompletions: TaskCompletion[];
   subscriptions: Subscription[];
   expenses: Expense[];
   incomes: Income[];
@@ -107,6 +109,9 @@ interface AppStoreState {
   addDiaryEntry: (input: Omit<CreateDiaryInput, 'userId'>) => void;
   updateDiaryEntry: (id: string, input: UpdateDiaryInput) => void;
   deleteDiaryEntry: (id: string) => void;
+
+  exportBackupJson: () => string;
+  importBackupJson: (rawJson: string) => ImportSummary;
 }
 
 export const useAppStore = create<AppStoreState>((set, get) => ({
@@ -119,6 +124,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   taskFolders: [],
   tasks: [],
   todayCompletions: [],
+  allCompletions: [],
   subscriptions: [],
   expenses: [],
   incomes: [],
@@ -138,6 +144,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       taskFolders: taskFolderRepository.getAll(userId),
       tasks: taskRepository.getAllActive(userId),
       todayCompletions: taskRepository.getCompletionsForDate(userId, today),
+      allCompletions: taskRepository.getAllCompletions(userId),
       subscriptions: subscriptionRepository.getAll(userId),
       expenses: expenseRepository.getAll(userId),
       incomes: incomeRepository.getAll(userId),
@@ -343,5 +350,17 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     diaryRepository.softDelete(id);
     get().refreshAll();
     if (get().isOnline) void get().triggerSync();
+  },
+
+  exportBackupJson: () => {
+    const { userId } = get();
+    return backupService.exportAll(userId);
+  },
+
+  importBackupJson: (rawJson) => {
+    const { userId } = get();
+    const summary = backupService.importAll(userId, rawJson);
+    get().refreshAll();
+    return summary;
   },
 }));

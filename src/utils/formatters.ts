@@ -1,4 +1,4 @@
-import type { BillingCycle, Subscription, Task } from '../types/models';
+import type { BillingCycle, Subscription, Task, TaskCompletion } from '../types/models';
 import { getIsoWeekday, getLocalDateString } from './id';
 
 const DAY_LABELS: Record<number, string> = {
@@ -64,6 +64,37 @@ export function addDaysToIso(isoDate: string, deltaDays: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
     d.getDate()
   ).padStart(2, '0')}`;
+}
+
+/**
+ * Computes consecutive-day streak for a daily task.
+ * Keeps yesterday's streak alive until end of today so the user is motivated not to break it.
+ */
+export function calculateDailyStreak(
+  taskId: string,
+  completions: TaskCompletion[],
+  todayIso: string = getLocalDateString()
+): number {
+  const completedDates = new Set<string>();
+  for (const c of completions) {
+    if (c.taskId === taskId && c.status === 'completed' && !c.deletedAt) {
+      completedDates.add(c.scheduledDate);
+    }
+  }
+  if (completedDates.size === 0) return 0;
+
+  let cursor = completedDates.has(todayIso)
+    ? todayIso
+    : addDaysToIso(todayIso, -1);
+
+  if (!completedDates.has(cursor)) return 0;
+
+  let streak = 0;
+  while (completedDates.has(cursor) && streak < 3650) {
+    streak += 1;
+    cursor = addDaysToIso(cursor, -1);
+  }
+  return streak;
 }
 
 export function isSubscriptionExpired(

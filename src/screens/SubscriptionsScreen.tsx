@@ -32,6 +32,7 @@ import {
 import { DatePickerField } from '../components/DatePickerField';
 import { DateRange, DateRangePickerField } from '../components/DateRangePickerField';
 import { FinanceAnalyticsView } from '../components/FinanceAnalyticsView';
+import { FormModal } from '../components/FormModal';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
 import { useAppStore } from '../store/useAppStore';
 import type {
@@ -2287,34 +2288,18 @@ export function SubscriptionsScreen() {
       {activeSection !== 'analitik' ? (
         <Pressable
           onPress={handlePressFab}
-          className="absolute bottom-[72px] right-4 w-11 h-11 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
+          className="absolute bottom-[88px] right-4 w-11 h-11 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
         >
           <Plus size={20} color={fabIconColor} />
         </Pressable>
       ) : null}
 
-      {/* ================= MODAL 0: TAMBAH / SUNTING PENDAPATAN ================= */}
-      <Modal
+      {/* ================= MODAL 0: TAMBAH / KEMAS KINI PENDAPATAN ================= */}
+      <FormModal
         visible={incModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setIncModalVisible(false)}
+        title={editingIncId ? 'Kemas Kini Pendapatan' : 'Rekod Pendapatan Baru'}
+        onClose={() => setIncModalVisible(false)}
       >
-        <View className="flex-1 justify-end bg-black/50">
-          <View className="bg-white dark:bg-[#141416] border-t border-zinc-200 dark:border-[#242428] rounded-t-2xl max-h-[90%]">
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerClassName="p-5 pb-8"
-            >
-              <View className="flex-row items-center justify-between mb-4">
-                <Text className="text-base font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                  {editingIncId ? 'Kemas Kini Pendapatan' : 'Rekod Pendapatan Baru'}
-                </Text>
-                <Pressable onPress={() => setIncModalVisible(false)} className="p-1">
-                  <X size={18} color={colors.icon} />
-                </Pressable>
-              </View>
-
               {/* 1. Sumber Pendapatan */}
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                 Sumber Pendapatan
@@ -2501,33 +2486,14 @@ export function SubscriptionsScreen() {
                   </Pressable>
                 ) : null}
               </View>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </FormModal>
 
-      {/* ================= MODAL 1: TAMBAH / SUNTING KOMITMEN ================= */}
-      <Modal
+      {/* ================= MODAL 1: TAMBAH / KEMAS KINI KOMITMEN ================= */}
+      <FormModal
         visible={subModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setSubModalVisible(false)}
+        title={editingSubId ? 'Kemas Kini Komitmen' : 'Komitmen Baru'}
+        onClose={() => setSubModalVisible(false)}
       >
-        <View className="flex-1 justify-end bg-black/50">
-          <View className="bg-white dark:bg-[#141416] border-t border-zinc-200 dark:border-[#242428] rounded-t-2xl max-h-[88%]">
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerClassName="p-5 pb-8"
-            >
-              <View className="flex-row items-center justify-between mb-4">
-                <Text className="text-base font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                  {editingSubId ? 'Kemas Kini Komitmen' : 'Komitmen Baru'}
-                </Text>
-                <Pressable onPress={() => setSubModalVisible(false)} className="p-1">
-                  <X size={18} color={colors.icon} />
-                </Pressable>
-              </View>
-
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                 Nama Komitmen
               </Text>
@@ -2780,10 +2746,7 @@ export function SubscriptionsScreen() {
                   </Pressable>
                 ) : null}
               </View>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </FormModal>
 
       {/* ================= MODAL PENGESAHAN: EDIT SEMUA SEKALI ================= */}
       <Modal
@@ -2838,28 +2801,12 @@ export function SubscriptionsScreen() {
         </Pressable>
       </Modal>
 
-      {/* ================= MODAL 2: TAMBAH / SUNTING PERBELANJAAN ================= */}
-      <Modal
+      {/* ================= MODAL 2: TAMBAH / KEMAS KINI PERBELANJAAN ================= */}
+      <FormModal
         visible={expModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setExpModalVisible(false)}
+        title={editingExpId ? 'Kemas Kini Perbelanjaan' : 'Rekod Perbelanjaan Baru'}
+        onClose={() => setExpModalVisible(false)}
       >
-        <View className="flex-1 justify-end bg-black/50">
-          <View className="bg-white dark:bg-[#141416] border-t border-zinc-200 dark:border-[#242428] rounded-t-2xl max-h-[90%]">
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerClassName="p-5 pb-8"
-            >
-              <View className="flex-row items-center justify-between mb-4">
-                <Text className="text-base font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                  {editingExpId ? 'Kemas Kini Perbelanjaan' : 'Rekod Perbelanjaan Baru'}
-                </Text>
-                <Pressable onPress={() => setExpModalVisible(false)} className="p-1">
-                  <X size={18} color={colors.icon} />
-                </Pressable>
-              </View>
-
               {/* 1. Item Apa */}
               <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                 Item Perbelanjaan
@@ -3034,39 +2981,22 @@ export function SubscriptionsScreen() {
                   </Pressable>
                 ) : null}
               </View>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </FormModal>
 
-      {/* ================= MODAL 3: TAMBAH / SUNTING HUTANG ================= */}
-      <Modal
+      {/* ================= MODAL 3: TAMBAH / KEMAS KINI HUTANG ================= */}
+      <FormModal
         visible={debtModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setDebtModalVisible(false)}
+        title={
+          editingDebtId
+            ? debtType === 'given'
+              ? 'Kemas Kini Memberi Hutang'
+              : 'Kemas Kini Berhutang'
+            : debtType === 'given'
+            ? 'Rekod Memberi Hutang'
+            : 'Rekod Berhutang'
+        }
+        onClose={() => setDebtModalVisible(false)}
       >
-        <View className="flex-1 justify-end bg-black/50">
-          <View className="bg-white dark:bg-[#141416] border-t border-zinc-200 dark:border-[#242428] rounded-t-2xl max-h-[90%]">
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              contentContainerClassName="p-5 pb-8"
-            >
-              <View className="flex-row items-center justify-between mb-4">
-                <Text className="text-base font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                  {editingDebtId
-                    ? debtType === 'given'
-                      ? 'Kemas Kini Memberi Hutang'
-                      : 'Kemas Kini Berhutang'
-                    : debtType === 'given'
-                    ? 'Rekod Memberi Hutang'
-                    : 'Rekod Berhutang'}
-                </Text>
-                <Pressable onPress={() => setDebtModalVisible(false)} className="p-1">
-                  <X size={18} color={colors.icon} />
-                </Pressable>
-              </View>
-
               {/* 1. Tarikh */}
               <View className="mb-3">
                 <DatePickerField
@@ -3596,10 +3526,7 @@ export function SubscriptionsScreen() {
                   </Pressable>
                 ) : null}
               </View>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </FormModal>
 
       {/* ================= MODAL 3: PRATONTON GAMBAR RESIT / SLIP ================= */}
       <Modal
