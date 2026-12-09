@@ -138,7 +138,10 @@ export function DiaryScreen() {
         subtitle={`${diaryEntries.length} catatan`}
       />
 
-      <View className="px-4 md:px-6 pt-1.5 md:pt-2.5 pb-1.5 w-full">
+      <View
+        style={{ width: isDesktop ? '80%' : '100%', alignSelf: 'center' }}
+        className="px-4 md:px-6 pt-1.5 md:pt-2.5 pb-1.5"
+      >
         <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-4 py-3 md:py-3.5 min-h-[46px] md:min-h-[50px] gap-2.5">
           <Search size={iconSm} color={colors.icon} strokeWidth={1.8} />
           <TextInput
@@ -180,7 +183,11 @@ export function DiaryScreen() {
             colors={[colors.iconStrong]}
           />
         }
-        contentContainerClassName="px-4 md:px-6 pt-2 pb-28 gap-3 w-full"
+        contentContainerClassName="px-4 md:px-6 pt-2 pb-28 gap-3"
+        contentContainerStyle={{
+          width: isDesktop ? '80%' : '100%',
+          alignSelf: 'center',
+        }}
       >
         {filteredEntries.length === 0 ? (
           <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center mt-2">

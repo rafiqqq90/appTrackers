@@ -16,26 +16,43 @@ function playWebTing(): void {
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
 
-    const partials = [
-      { freq: 1318.5, gain: 0.24, decay: 0.72 }, // E6 fundamental
-      { freq: 2637.0, gain: 0.12, decay: 0.45 }, // E7 harmonic
-      { freq: 3951.0, gain: 0.05, decay: 0.28 }, // B7 sparkle
+    // Iconic iPhone-style ascending "Ting-Ting!" double chime (B5 -> E6)
+    const notes = [
+      {
+        offset: 0,
+        partials: [
+          { freq: 987.77, gain: 0.22, decay: 0.34 }, // B5 fundamental
+          { freq: 1975.53, gain: 0.11, decay: 0.24 }, // B6 harmonic
+          { freq: 2959.96, gain: 0.045, decay: 0.16 }, // F#7 sparkle
+        ],
+      },
+      {
+        offset: 0.135,
+        partials: [
+          { freq: 1318.51, gain: 0.26, decay: 0.62 }, // E6 fundamental
+          { freq: 2637.02, gain: 0.13, decay: 0.42 }, // E7 harmonic
+          { freq: 3951.07, gain: 0.055, decay: 0.26 }, // B7 sparkle
+        ],
+      },
     ];
 
-    for (const p of partials) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(p.freq, now);
+    for (const note of notes) {
+      const t0 = now + note.offset;
+      for (const p of note.partials) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(p.freq, t0);
 
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(p.gain, now + 0.005);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(p.gain, t0 + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + p.decay);
 
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + p.decay + 0.02);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + p.decay + 0.02);
+      }
     }
 
     setTimeout(() => {
@@ -44,7 +61,7 @@ function playWebTing(): void {
       } catch {
         // ignore
       }
-    }, 900);
+    }, 950);
   } catch {
     // ignore if browser blocks autoplay audio
   }

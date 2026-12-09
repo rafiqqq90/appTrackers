@@ -165,7 +165,7 @@ async function compressWebImageUri(uri: string): Promise<string> {
 
 export function SubscriptionsScreen() {
   const { isDark, colors } = useThemeColors();
-  const { fabIcon, fabBottom } = useResponsive();
+  const { isDesktop, fabIcon, fabBottom } = useResponsive();
   const route = useRoute<any>();
 
   // Store state & actions
@@ -1276,7 +1276,11 @@ export function SubscriptionsScreen() {
             colors={[colors.iconStrong]}
           />
         }
-        contentContainerClassName="px-4 md:px-6 pt-1.5 md:pt-2.5 pb-28 gap-3.5 w-full"
+        contentContainerClassName="px-4 md:px-6 pt-1.5 md:pt-2.5 pb-28 gap-3.5"
+        contentContainerStyle={{
+          width: isDesktop ? '80%' : '100%',
+          alignSelf: 'center',
+        }}
       >
         {/* 1. Top-Level 4-Tab Switcher: Pendapatan | Perbelanjaan | Hutang | Analitik */}
         <View className="flex-row p-1 rounded-xl bg-zinc-200/75 dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428]">

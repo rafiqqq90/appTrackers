@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -88,6 +88,7 @@ export function SyncStatusHeader({
   const [modalVisible, setModalVisible] = useState(false);
   const [internalDrawerVisible, setInternalDrawerVisible] = useState(false);
   const [activeTab, setActiveTab] = useState<BackupTab>('cloud');
+  const pendingOpenBackupRef = useRef(false);
 
   const isDrawerOpen = controlledDrawerVisible ?? internalDrawerVisible;
   const setDrawerOpen = (next: boolean) => {
@@ -357,6 +358,12 @@ export function SyncStatusHeader({
         <LeftSideDrawer
           visible={isDrawerOpen}
           onClose={() => setDrawerOpen(false)}
+          onDismissComplete={() => {
+            if (pendingOpenBackupRef.current) {
+              pendingOpenBackupRef.current = false;
+              handleOpenModal();
+            }
+          }}
           externalTranslateX={drawerTranslateX}
           isExternalDragging={isDrawerDragging}
         >
@@ -372,10 +379,8 @@ export function SyncStatusHeader({
               {/* Backup & Sync Button */}
               <Pressable
                 onPress={() => {
+                  pendingOpenBackupRef.current = true;
                   setDrawerOpen(false);
-                  setTimeout(() => {
-                    handleOpenModal();
-                  }, 180);
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Backup dan Pulih Data"

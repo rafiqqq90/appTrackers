@@ -20,6 +20,8 @@ export function getLeftDrawerWidth(): number {
 interface LeftSideDrawerProps {
   visible: boolean;
   onClose: () => void;
+  /** Fired after the drawer close animation & native Modal teardown finish (safe to open another Modal on iOS) */
+  onDismissComplete?: () => void;
   /** Optional shared Animated.Value (-drawerWidth..0) for 1:1 finger-tracking swipe-to-open */
   externalTranslateX?: Animated.Value;
   /** True while the user is actively dragging the drawer open from the parent screen */
@@ -36,6 +38,7 @@ interface LeftSideDrawerProps {
 export function LeftSideDrawer({
   visible,
   onClose,
+  onDismissComplete,
   externalTranslateX,
   isExternalDragging = false,
   children,
@@ -50,6 +53,8 @@ export function LeftSideDrawer({
   const [rendered, setRendered] = useState(visible || isExternalDragging);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onDismissCompleteRef = useRef(onDismissComplete);
+  onDismissCompleteRef.current = onDismissComplete;
   const isClosingRef = useRef(false);
   const wasExternalDraggingRef = useRef(false);
 
@@ -84,7 +89,14 @@ export function LeftSideDrawer({
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start(({ finished }) => {
-        if (finished) setRendered(false);
+        if (finished) {
+          setRendered(false);
+          // Give iOS UIKit time to finish dismissing the native Modal before opening another Modal
+          const teardownDelay = Platform.OS === 'ios' ? 280 : 60;
+          setTimeout(() => {
+            onDismissCompleteRef.current?.();
+          }, teardownDelay);
+        }
       });
     }
   }, [visible, isExternalDragging, rendered, drawerWidth, translateX]);

@@ -4,7 +4,7 @@ import {
   Dimensions,
   Easing,
   Image,
-  KeyboardAvoidingView,
+  Keyboard,
   Modal,
   PanResponder,
   Platform,
@@ -72,6 +72,30 @@ export function FormModal({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [rendered, setRendered] = useState(visible);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (!visible) {
+      setKeyboardHeight(0);
+      return;
+    }
+    const showEvent =
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent =
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [visible]);
 
   const windowHeight = Dimensions.get('window').height || 800;
   const topOffset = Math.max(insets.top, 16) + 12;
@@ -277,10 +301,6 @@ export function FormModal({
       statusBarTranslucent
       onRequestClose={handleClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
-      >
         <View className="flex-1 justify-end items-center">
           {/* Dimmed animated backdrop */}
           <Animated.View
@@ -464,9 +484,11 @@ export function FormModal({
                 <ScrollView
                   className="flex-1"
                   keyboardShouldPersistTaps="handled"
-                  automaticallyAdjustKeyboardInsets
                   showsVerticalScrollIndicator={false}
-                  contentContainerStyle={{ padding: 20, paddingBottom: bottomPad + 24 }}
+                  contentContainerStyle={{
+                    padding: 20,
+                    paddingBottom: bottomPad + 24 + keyboardHeight,
+                  }}
                 >
                   {children}
                 </ScrollView>
@@ -538,7 +560,6 @@ export function FormModal({
             </Pressable>
           ) : null}
         </View>
-      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -24,7 +24,6 @@ import {
 import { getLeftDrawerWidth } from '../components/LeftSideDrawer';
 import { ProgressRing } from '../components/ProgressRing';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
-import { TaskCompleteCelebration } from '../components/TaskCompleteCelebration';
 import { useScreenRefresh } from '../hooks/useScreenRefresh';
 import { useAppStore } from '../store/useAppStore';
 import type { RecurrenceType, Task, TaskFolder } from '../types/models';
@@ -55,10 +54,9 @@ const UNASSIGNED_FOLDER_KEY = '__unassigned__';
 
 export function TodayScreen() {
   const { colors } = useThemeColors();
-  const { progressRingSize, iconMd } = useResponsive();
+  const { isDesktop, progressRingSize, iconMd } = useResponsive();
   const navigation = useNavigation<any>();
   const [selectedFolderTab, setSelectedFolderTab] = useState<string>('all');
-  const [showCelebration, setShowCelebration] = useState(false);
   const {
     scrollViewRef,
     isRefreshing,
@@ -113,7 +111,6 @@ export function TodayScreen() {
 
     if (willCompleteAll) {
       triggerAllTasksCompletedFeedback();
-      setShowCelebration(true);
     }
   };
 
@@ -420,7 +417,11 @@ export function TodayScreen() {
         onScroll={onScroll}
         scrollEventThrottle={16}
         {...webPullHandlers}
-        contentContainerClassName="px-4 md:px-6 pt-3.5 pb-24 gap-4 w-full"
+        contentContainerClassName="px-4 md:px-6 pt-3.5 pb-24 gap-4"
+        contentContainerStyle={{
+          width: isDesktop ? '80%' : '100%',
+          alignSelf: 'center',
+        }}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -940,11 +941,6 @@ export function TodayScreen() {
           </View>
         </Pressable>
       </ScrollView>
-
-      <TaskCompleteCelebration
-        visible={showCelebration}
-        onFinish={() => setShowCelebration(false)}
-      />
     </SafeAreaView>
   );
 }
