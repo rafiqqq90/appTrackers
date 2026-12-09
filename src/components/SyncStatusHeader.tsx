@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -26,6 +26,7 @@ import { BolehBossLogo } from './BolehBossLogo';
 import { FormModal } from './FormModal';
 import { LeftSideDrawer } from './LeftSideDrawer';
 import { useAppStore } from '../store/useAppStore';
+import { useModalBackdropStore } from '../theme/useModalBackdrop';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 import { formatDisplayDateTime } from '../utils/formatters';
@@ -89,6 +90,20 @@ export function SyncStatusHeader({
   const [internalDrawerVisible, setInternalDrawerVisible] = useState(false);
   const [activeTab, setActiveTab] = useState<BackupTab>('cloud');
   const pendingOpenBackupRef = useRef(false);
+  const backupModalRequestTick = useModalBackdropStore(
+    (s) => s.backupModalRequestTick
+  );
+  const lastBackupTickRef = useRef(backupModalRequestTick);
+
+  useEffect(() => {
+    if (!showBackup) return;
+    if (backupModalRequestTick !== lastBackupTickRef.current) {
+      lastBackupTickRef.current = backupModalRequestTick;
+      setStatusMsg(null);
+      setImportText('');
+      setModalVisible(true);
+    }
+  }, [showBackup, backupModalRequestTick]);
 
   const isDrawerOpen = controlledDrawerVisible ?? internalDrawerVisible;
   const setDrawerOpen = (next: boolean) => {
@@ -320,9 +335,15 @@ export function SyncStatusHeader({
 
   return (
     <>
-      <View className="relative z-40 flex-row items-center justify-between px-4 md:px-6 py-3 md:py-3.5 bg-[#F7F7F8]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md md:border-b md:border-zinc-200/80 md:dark:border-[#242428]">
-        <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
-          {showBackup ? (
+      <View className="relative z-40 py-3 md:py-3.5 bg-[#F7F7F8]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md md:border-b md:border-zinc-200/80 md:dark:border-[#242428]">
+        <View
+          style={{
+            width: isDesktop ? '80%' : '100%',
+            alignSelf: 'center',
+          }}
+          className="flex-row items-center gap-2.5 px-4 md:px-6 min-w-0"
+        >
+          {showBackup && !isDesktop ? (
             <Pressable
               onPress={() => setDrawerOpen(true)}
               hitSlop={8}

@@ -19,10 +19,12 @@ interface ModalBackdropState {
   openCount: number;
   activeConfirm: ActiveConfirmDialog | null;
   activeReceiptPreview: ActiveReceiptPreview | null;
+  backupModalRequestTick: number;
   openSheet: () => void;
   closeSheet: () => void;
   setActiveConfirm: (dialog: ActiveConfirmDialog | null) => void;
   setActiveReceiptPreview: (preview: ActiveReceiptPreview | null) => void;
+  requestOpenBackupModal: () => void;
 }
 
 /**
@@ -35,8 +37,11 @@ export const useModalBackdropStore = create<ModalBackdropState>((set) => ({
   openCount: 0,
   activeConfirm: null,
   activeReceiptPreview: null,
+  backupModalRequestTick: 0,
   openSheet: () => set((s) => ({ openCount: s.openCount + 1 })),
   closeSheet: () => set((s) => ({ openCount: Math.max(0, s.openCount - 1) })),
   setActiveConfirm: (dialog) => set({ activeConfirm: dialog }),
   setActiveReceiptPreview: (preview) => set({ activeReceiptPreview: preview }),
+  requestOpenBackupModal: () =>
+    set((s) => ({ backupModalRequestTick: s.backupModalRequestTick + 1 })),
 }));

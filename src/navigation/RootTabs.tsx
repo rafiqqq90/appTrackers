@@ -17,6 +17,7 @@ import {
   BookOpen,
   CalendarCheck2,
   CheckSquare,
+  Cloud,
   Menu,
   Wallet,
 } from 'lucide-react-native';
@@ -25,6 +26,7 @@ import { SubscriptionsScreen } from '../screens/SubscriptionsScreen';
 import { TasksScreen } from '../screens/TasksScreen';
 import { TodayScreen } from '../screens/TodayScreen';
 import { useAppStore } from '../store/useAppStore';
+import { useModalBackdropStore } from '../theme/useModalBackdrop';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
@@ -169,6 +171,10 @@ function SidebarTabBar({
   const { isDark, colors } = useThemeColors();
   const { isDesktop, iconMd, navIcon } = useResponsive();
   const insets = useSafeAreaInsets();
+  const isCloudConnected = useAppStore((s) => s.isCloudConnected);
+  const requestOpenBackupModal = useModalBackdropStore(
+    (s) => s.requestOpenBackupModal
+  );
   const [tapTicks, setTapTicks] = useState<Record<string, number>>({});
   const sidebarWidth = collapsed
     ? isDesktop
@@ -290,6 +296,36 @@ function SidebarTabBar({
           })}
         </View>
       </View>
+
+      {/* Bottom Left Desktop Backup Button */}
+      {isDesktop ? (
+        <View className="pt-3 border-t border-black/5 dark:border-white/5">
+          <Pressable
+            onPress={requestOpenBackupModal}
+            accessibilityRole="button"
+            accessibilityLabel="Backup dan Pulih Data"
+            className={`rounded-xl flex-row items-center bg-zinc-100 dark:bg-[#18181C] border border-zinc-200/80 dark:border-[#242428] hover:bg-zinc-200/70 dark:hover:bg-[#222228] ${
+              collapsed
+                ? 'h-11 lg:h-12 justify-center px-0'
+                : 'py-2.5 lg:py-3 px-3 lg:px-3.5 gap-3'
+            }`}
+          >
+            <Cloud
+              size={navIcon}
+              color={isCloudConnected ? colors.success : colors.iconStrong}
+              strokeWidth={1.9}
+            />
+            {!collapsed ? (
+              <Text
+                numberOfLines={1}
+                className="text-[13.5px] lg:text-[14px] font-medium text-zinc-800 dark:text-zinc-200"
+              >
+                {isCloudConnected ? 'Synced' : 'Backup'}
+              </Text>
+            ) : null}
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
