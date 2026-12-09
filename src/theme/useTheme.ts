@@ -59,8 +59,8 @@ const lightColors = {
 const darkColors: typeof lightColors = {
   primary: '#F4F4F5',
   accent: '#939BF5',
-  tabActive: '#F4F4F5',
-  tabActiveIcon: '#939BF5',
+  tabActive: '#FFFFFF',
+  tabActiveIcon: '#FFFFFF',
   icon: '#71717A',
   iconStrong: '#A1A1AA',
   iconMuted: '#52525B',

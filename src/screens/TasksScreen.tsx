@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  PanResponder,
   Platform,
   Pressable,
   RefreshControl,
@@ -11,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Check,
@@ -19,6 +21,7 @@ import {
   Flame,
   Folder,
   FolderPlus,
+  GripVertical,
   MoreVertical,
   Plus,
   Search,
@@ -78,7 +81,10 @@ function getTaskRecurrenceLabel(task: Task): string {
 
 export function TasksScreen() {
   const { isDark, colors } = useThemeColors();
-  const { isPhone, fabIcon, fabBottom, iconSm } = useResponsive();
+  const { width: screenWidth, isPhone, isDesktop, fabIcon, fabBottom, iconSm } = useResponsive();
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [taskViewFilter, setTaskViewFilter] = useState<'all' | 'unsettled'>('all');
   const {
     scrollViewRef,
     isRefreshing,
@@ -89,15 +95,17 @@ export function TasksScreen() {
     webPullHandlers,
   } = useScreenRefresh('Tugasan');
   const [gridContainerWidth, setGridContainerWidth] = useState(0);
+  const gridCols = isDesktop ? 4 : isPhone ? 1 : 2;
   const gridCardWidth =
-    !isPhone && gridContainerWidth > 0
-      ? Math.floor((gridContainerWidth - 30) / 4)
+    gridCols > 1 && gridContainerWidth > 0
+      ? Math.floor((gridContainerWidth - 10 * (gridCols - 1)) / gridCols)
       : undefined;
-  const gridCardStyle: any = !isPhone
-    ? gridCardWidth
-      ? { width: gridCardWidth }
-      : { width: '24%' }
-    : undefined;
+  const gridCardStyle: any =
+    gridCols > 1
+      ? gridCardWidth
+        ? { width: gridCardWidth }
+        : { width: gridCols === 4 ? '24%' : '48.5%' }
+      : undefined;
   const taskFolders = useAppStore((s) => s.taskFolders);
   const tasks = useAppStore((s) => s.tasks);
   const todayCompletions = useAppStore((s) => s.todayCompletions);
@@ -136,7 +144,7 @@ export function TasksScreen() {
         <Flame size={10} color="#F97316" strokeWidth={2.2} />
         <Text
           style={{ fontVariant: ['tabular-nums'] }}
-          className="text-[10px] font-semibold text-orange-600 dark:text-orange-400"
+          className="text-[12px] font-semibold text-orange-600 dark:text-orange-400"
         >
           {streak} hari
         </Text>
@@ -144,10 +152,7 @@ export function TasksScreen() {
     );
   };
 
-  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [isDraggingFolder, setIsDraggingFolder] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [taskViewFilter, setTaskViewFilter] = useState<'all' | 'unsettled'>('all');
   const [fabExpanded, setFabExpanded] = useState(false);
   const [fabMounted, setFabMounted] = useState(false);
   const fabAnim = useRef(new Animated.Value(0)).current;
@@ -425,11 +430,433 @@ export function TasksScreen() {
     setCurrentFolderId(currentFolder.parentId ?? null);
   };
 
+  // Precomputed parent folder view for live iOS-style swipe-back reveal underneath
+  const parentFolderIdForBack = currentFolder?.parentId ?? null;
+  const parentFolderForBack = useMemo(
+    () =>
+      parentFolderIdForBack
+        ? taskFolders.find((f) => f.id === parentFolderIdForBack) ?? null
+        : null,
+    [taskFolders, parentFolderIdForBack]
+  );
+  const parentFoldersPreview = useMemo(
+    () =>
+      taskFolders
+        .filter((f) => (f.parentId ?? null) === parentFolderIdForBack)
+        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+    [taskFolders, parentFolderIdForBack]
+  );
+  const parentTasksPreview = useMemo(
+    () => tasks.filter((t) => (t.folderId ?? null) === parentFolderIdForBack),
+    [tasks, parentFolderIdForBack]
+  );
+
+  // Full-width iOS-style swipe-to-go-back with live parent page visible underneath
+  const [isSwipingBack, setIsSwipingBack] = useState(false);
+  const swipeBackX = useRef(new Animated.Value(0)).current;
+  const swipeDirectionRef = useRef<1 | -1>(1);
+  const screenWidthRef = useRef(screenWidth || 390);
+  screenWidthRef.current = screenWidth || 390;
+  const canSwipeBackRef = useRef(false);
+  canSwipeBackRef.current = Boolean(currentFolder) && !isDraggingFolder;
+  const goBackRef = useRef(handleGoBack);
+  goBackRef.current = handleGoBack;
+
+  const swipeBackResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_evt, gs) =>
+        canSwipeBackRef.current &&
+        Math.abs(gs.dx) > 14 &&
+        Math.abs(gs.dx) > Math.abs(gs.dy) * 1.5,
+      onPanResponderGrant: (_evt, gs) => {
+        swipeDirectionRef.current = gs.dx >= 0 ? 1 : -1;
+        setIsSwipingBack(true);
+      },
+      onPanResponderMove: (_evt, gs) => {
+        const w = screenWidthRef.current;
+        const clamped = Math.max(-w, Math.min(w, gs.dx));
+        swipeDirectionRef.current = clamped >= 0 ? 1 : -1;
+        swipeBackX.setValue(clamped);
+      },
+      onPanResponderRelease: (_evt, gs) => {
+        const w = screenWidthRef.current;
+        const triggered =
+          Math.abs(gs.dx) >= w * 0.28 || Math.abs(gs.vx) >= 0.5;
+        if (triggered && canSwipeBackRef.current) {
+          if (Platform.OS !== 'web') {
+            try {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            } catch {
+              // ignore
+            }
+          }
+          const targetX = gs.dx >= 0 ? w : -w;
+          Animated.timing(swipeBackX, {
+            toValue: targetX,
+            duration: 185,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }).start(() => {
+            goBackRef.current();
+            swipeBackX.setValue(0);
+            setIsSwipingBack(false);
+          });
+        } else {
+          Animated.spring(swipeBackX, {
+            toValue: 0,
+            damping: 22,
+            stiffness: 240,
+            useNativeDriver: true,
+          }).start(() => {
+            setIsSwipingBack(false);
+          });
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(swipeBackX, {
+          toValue: 0,
+          damping: 22,
+          stiffness: 240,
+          useNativeDriver: true,
+        }).start(() => {
+          setIsSwipingBack(false);
+        });
+      },
+    })
+  ).current;
+
   const fabIconColor = isDark ? '#0A0A0B' : '#FFFFFF';
+  const safeW = screenWidth || 390;
+  const underOpacity = swipeBackX.interpolate({
+    inputRange: [-safeW, 0, safeW],
+    outputRange: [1, 0.78, 1],
+    extrapolate: 'clamp',
+  });
+  const underTranslateX = swipeBackX.interpolate({
+    inputRange: [-safeW, 0, safeW],
+    outputRange: [0, 0, 0],
+    extrapolate: 'clamp',
+  });
+
+  const parentBreadcrumbs = useMemo(() => {
+    if (!parentFolderForBack) return [];
+    const chain: TaskFolder[] = [];
+    const visited = new Set<string>();
+    let curr: TaskFolder | undefined = parentFolderForBack;
+    while (curr && !visited.has(curr.id)) {
+      visited.add(curr.id);
+      chain.unshift(curr);
+      const nextParentId: string | null = curr.parentId;
+      curr = nextParentId
+        ? taskFolders.find((f) => f.id === nextParentId)
+        : undefined;
+    }
+    return chain;
+  }, [parentFolderForBack, taskFolders]);
 
   return (
     <SafeAreaView className="flex-1 bg-[#F7F7F8] dark:bg-[#0A0A0B]" edges={['top']}>
-      <SyncStatusHeader
+      <View className="flex-1 overflow-hidden">
+        {/* 100% Pixel-Identical Parent Page Underneath while Swiping Back */}
+        {currentFolder && isSwipingBack ? (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              right: 0,
+              bottom: 0,
+              left: 0,
+              backgroundColor: colors.background,
+              opacity: underOpacity,
+              transform: [{ translateX: underTranslateX }],
+            }}
+          >
+            <SyncStatusHeader
+              title={parentFolderForBack ? parentFolderForBack.name : 'Tugasan'}
+            />
+
+            {parentFolderForBack ? (
+              <View className="bg-zinc-100/70 dark:bg-[#101012] border-b border-zinc-200/80 dark:border-[#242428] px-4 py-2 flex-row items-center justify-between">
+                <View className="flex-row items-center flex-1 mr-2">
+                  <View className="w-6 h-6 rounded-md bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-[#242428] items-center justify-center mr-2">
+                    <ChevronLeft size={14} color={colors.iconStrong} />
+                  </View>
+                  <View className="flex-row items-center">
+                    <Text className="text-[14px] text-zinc-500 dark:text-zinc-400">
+                      Folder
+                    </Text>
+                    {parentBreadcrumbs.map((crumb, idx) => {
+                      const isLast = idx === parentBreadcrumbs.length - 1;
+                      return (
+                        <View key={crumb.id} className="flex-row items-center">
+                          <ChevronRight size={12} color={colors.iconMuted} />
+                          <Text
+                            className={`text-[14px] ${
+                              isLast
+                                ? 'font-medium text-zinc-900 dark:text-[#F4F4F5]'
+                                : 'text-zinc-500 dark:text-zinc-400'
+                            }`}
+                          >
+                            {crumb.name}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+                <View className="w-7 h-7 rounded-md bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-[#242428] items-center justify-center">
+                  <MoreVertical size={14} color={colors.iconStrong} />
+                </View>
+              </View>
+            ) : null}
+
+            {/* Exact Search Bar */}
+            <View className="px-4 md:px-6 pt-1.5 md:pt-2.5 pb-1.5 w-full">
+              <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-4 py-3 md:py-3.5 min-h-[46px] md:min-h-[50px] gap-2.5">
+                <Search size={iconSm} color={colors.icon} strokeWidth={1.8} />
+                <Text className="text-[15px] text-zinc-400 dark:text-zinc-500">
+                  Carian
+                </Text>
+              </View>
+            </View>
+
+            <View className="flex-1 px-4 md:px-6 pt-2 pb-28 gap-4 w-full">
+              {/* Exact Filter Pills: Semua | Belum Selesai */}
+              <View className="flex-row p-1 rounded-xl bg-zinc-200/75 dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428]">
+                <View className="flex-1 py-2 px-3 rounded-lg items-center justify-center bg-white dark:bg-[#222227]">
+                  <Text className="text-[14px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+                    Semua
+                  </Text>
+                </View>
+                <View className="flex-1 py-2 px-3 rounded-lg items-center justify-center flex-row gap-1.5">
+                  <Text className="text-[14px] font-semibold text-zinc-500 dark:text-zinc-400">
+                    Tugasan
+                  </Text>
+                </View>
+              </View>
+
+              {/* Exact Parent Folders List */}
+              {parentFoldersPreview.length > 0 ? (
+                <View>
+                  <View className="flex-row items-center justify-between px-0.5 mb-2">
+                    <View className="flex-row items-center gap-2">
+                      <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
+                        {parentFolderForBack ? 'Subfolder' : 'Senarai Folder'}
+                      </Text>
+                      {!parentFolderForBack ? (
+                        <Text
+                          style={{ fontVariant: ['tabular-nums'] }}
+                          className="text-[13px] text-zinc-400 dark:text-zinc-500"
+                        >
+                          {parentFoldersPreview.length}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {parentFolderForBack ? (
+                      <Text
+                        style={{ fontVariant: ['tabular-nums'] }}
+                        className="text-[13px] text-zinc-400 dark:text-zinc-500"
+                      >
+                        {parentFoldersPreview.length}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  <View
+                    className={
+                      !isPhone
+                        ? 'flex-row flex-wrap gap-2.5'
+                        : !parentFolderForBack
+                        ? 'gap-2.5'
+                        : 'bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden'
+                    }
+                  >
+                    {parentFoldersPreview.map((f, idx) => {
+                      const counts = getFolderCounts(f.id);
+                      return (
+                        <View
+                          key={f.id}
+                          style={gridCardStyle}
+                          className={
+                            !isPhone || !parentFolderForBack
+                              ? 'rounded-xl p-3.5 border bg-white dark:bg-[#141416] border-zinc-200/90 dark:border-[#242428] flex-row items-center justify-between gap-2.5'
+                              : `py-3 px-4 flex-row items-center justify-between gap-3 ${
+                                  idx > 0
+                                    ? 'border-t border-black/5 dark:border-white/5'
+                                    : ''
+                                }`
+                          }
+                        >
+                          <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
+                            {!parentFolderForBack && parentFoldersPreview.length > 1 ? (
+                              <View className="py-1.5 pr-0.5 -ml-1 items-center justify-center shrink-0">
+                                <GripVertical size={16} color={colors.icon} />
+                              </View>
+                            ) : null}
+                            <Folder size={18} color={colors.iconStrong} strokeWidth={1.8} />
+                            <View className="flex-1 min-w-0">
+                              <Text
+                                numberOfLines={1}
+                                className="text-[16px] font-semibold text-zinc-900 dark:text-[#F4F4F5]"
+                              >
+                                {f.name}
+                              </Text>
+                              <Text
+                                numberOfLines={1}
+                                style={{ fontVariant: ['tabular-nums'] }}
+                                className="text-[14px] text-zinc-500 dark:text-zinc-400 mt-0.5"
+                              >
+                                {counts.subfolderCount > 0
+                                  ? `${counts.subfolderCount} subfolder · `
+                                  : ''}
+                                {counts.taskCount} tugasan
+                              </Text>
+                            </View>
+                          </View>
+                          <ChevronRight size={15} color={colors.icon} />
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Exact Parent Tasks List */}
+              {parentTasksPreview.length > 0 ? (
+                <View>
+                  <View className="flex-row items-center justify-between px-0.5 mb-2">
+                    <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
+                      Tugasan
+                    </Text>
+                    <Text
+                      style={{ fontVariant: ['tabular-nums'] }}
+                      className="text-[13px] text-zinc-400 dark:text-zinc-500"
+                    >
+                      {parentTasksPreview.length}
+                    </Text>
+                  </View>
+
+                  <View
+                    className={
+                      !isPhone
+                        ? 'flex-row flex-wrap gap-2.5'
+                        : 'bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden'
+                    }
+                  >
+                    {parentTasksPreview.map((t, idx) => {
+                      const isOnce = t.recurrenceType === 'once';
+                      const isDone = isOnce && completedTaskIds.has(t.id);
+                      const recurrenceLabel = getTaskRecurrenceLabel(t);
+                      return (
+                        <View
+                          key={t.id}
+                          style={gridCardStyle}
+                          className={
+                            !isPhone
+                              ? 'bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] flex-row items-center'
+                              : `flex-row items-center ${
+                                  idx > 0
+                                    ? 'border-t border-black/5 dark:border-white/5'
+                                    : ''
+                                }`
+                          }
+                        >
+                          {isOnce ? (
+                            <View className="pl-4 pr-2.5 py-3 justify-center">
+                              <View
+                                className={`w-[17px] h-[17px] rounded-[5px] border items-center justify-center ${
+                                  isDone
+                                    ? 'bg-emerald-500 border-emerald-500'
+                                    : 'border-zinc-300 dark:border-zinc-600'
+                                }`}
+                              >
+                                {isDone ? (
+                                  <Check size={11} color="#FFFFFF" strokeWidth={2.6} />
+                                ) : null}
+                              </View>
+                            </View>
+                          ) : null}
+
+                          <View
+                            className={`flex-1 py-3 pr-4 flex-row items-center justify-between gap-3 ${
+                              isOnce ? 'pl-0.5' : 'pl-4'
+                            }`}
+                          >
+                            <View className="flex-1 min-w-0">
+                              <View className="flex-row items-center gap-2 flex-wrap">
+                                <Text
+                                  numberOfLines={1}
+                                  className={`text-[16px] md:text-[16.5px] lg:text-[17px] font-medium ${
+                                    isDone
+                                      ? 'line-through text-zinc-400 dark:text-zinc-500'
+                                      : 'text-zinc-900 dark:text-[#F4F4F5]'
+                                  }`}
+                                >
+                                  {t.title}
+                                </Text>
+                                <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
+                                  <Text className="text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
+                                    {recurrenceLabel}
+                                  </Text>
+                                </View>
+                                {renderStreakBadge(t)}
+                              </View>
+                              {t.description ? (
+                                <Text
+                                  numberOfLines={1}
+                                  className="text-[14px] mt-0.5 text-zinc-500 dark:text-zinc-400"
+                                >
+                                  {t.description}
+                                </Text>
+                              ) : null}
+                            </View>
+                            {t.startTime ? (
+                              <Text
+                                style={{ fontVariant: ['tabular-nums'] }}
+                                className="text-[13.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                              >
+                                {t.startTime}
+                                {t.endTime ? ` – ${t.endTime}` : ''}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Exact FAB button */}
+            <View
+              style={{ bottom: fabBottom }}
+              className="absolute right-4 md:right-7 lg:right-8 w-12 h-12 md:w-13 md:h-13 lg:w-14 lg:h-14 rounded-2xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center shadow-lg"
+            >
+              <Plus size={fabIcon} color={fabIconColor} />
+            </View>
+          </Animated.View>
+        ) : null}
+
+        <Animated.View
+          {...swipeBackResponder.panHandlers}
+          style={{
+            flex: 1,
+            backgroundColor: colors.background,
+            transform: [{ translateX: swipeBackX }],
+            ...(isSwipingBack
+              ? {
+                  shadowColor: '#000',
+                  shadowOpacity: 0.35,
+                  shadowRadius: 16,
+                  elevation: 14,
+                }
+              : {}),
+          }}
+        >
+        <SyncStatusHeader
         title={currentFolder ? currentFolder.name : 'Tugasan'}
         subtitle={
           currentFolder
@@ -459,7 +886,7 @@ export function TasksScreen() {
               contentContainerClassName="items-center"
             >
               <Pressable onPress={() => setCurrentFolderId(null)}>
-                <Text className="text-xs text-zinc-500 dark:text-zinc-400">
+                <Text className="text-[14px] text-zinc-500 dark:text-zinc-400">
                   Folder
                 </Text>
               </Pressable>
@@ -473,7 +900,7 @@ export function TasksScreen() {
                       disabled={isLast}
                     >
                       <Text
-                        className={`text-xs ${
+                        className={`text-[14px] ${
                           isLast
                             ? 'font-medium text-zinc-900 dark:text-[#F4F4F5]'
                             : 'text-zinc-500 dark:text-zinc-400'
@@ -498,16 +925,16 @@ export function TasksScreen() {
         </View>
       ) : null}
 
-      {/* Search Bar: Cari Tugasan & Folder */}
-      <View className="px-4 md:px-6 pt-1.5 md:pt-2.5 pb-1 w-full">
-        <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-3.5 h-10 md:h-11 gap-2">
+      {/* Search Bar: Carian */}
+      <View className="px-4 md:px-6 pt-1.5 md:pt-2.5 pb-1.5 w-full">
+        <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-4 py-3 md:py-3.5 min-h-[46px] md:min-h-[50px] gap-2.5">
           <Search size={iconSm} color={colors.icon} strokeWidth={1.8} />
           <TextInput
             placeholderTextColor={colors.placeholder}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Cari tugasan atau folder..."
-            className="flex-1 text-[13px] text-zinc-900 dark:text-[#F4F4F5] py-0"
+            placeholder="Carian"
+            className="flex-1 text-[15px] text-zinc-900 dark:text-[#F4F4F5] py-0"
           />
           {searchQuery.length > 0 ? (
             <Pressable
@@ -560,7 +987,7 @@ export function TasksScreen() {
             }`}
           >
             <Text
-              className={`text-xs font-medium ${
+              className={`text-[14px] font-medium ${
                 taskViewFilter === 'all'
                   ? 'text-white dark:text-[#0A0A0B]'
                   : 'text-zinc-600 dark:text-zinc-400'
@@ -579,17 +1006,17 @@ export function TasksScreen() {
             }`}
           >
             <Text
-              className={`text-xs font-medium ${
+              className={`text-[14px] font-medium ${
                 taskViewFilter === 'unsettled'
                   ? 'text-white dark:text-[#0A0A0B]'
                   : 'text-zinc-600 dark:text-zinc-400'
               }`}
             >
-              Belum Selesai
+              Tugasan
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
-              className={`text-[10.5px] ${
+              className={`text-[12.5px] ${
                 taskViewFilter === 'unsettled'
                   ? 'text-zinc-300 dark:text-zinc-600'
                   : 'text-zinc-400 dark:text-zinc-500'
@@ -607,10 +1034,10 @@ export function TasksScreen() {
               <View className="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A30] items-center justify-center mb-2.5">
                 <Search size={17} color={colors.iconStrong} />
               </View>
-              <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-800 dark:text-zinc-200">
+              <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-800 dark:text-zinc-200">
                 Tiada hasil carian
               </Text>
-              <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
+              <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
                 Tiada padanan untuk &ldquo;{searchQuery.trim()}&rdquo;.
               </Text>
             </View>
@@ -620,12 +1047,12 @@ export function TasksScreen() {
               {matchedFolders.length > 0 ? (
                 <View>
                   <View className="flex-row items-center justify-between px-0.5 mb-2">
-                    <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                       Folder
                     </Text>
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
-                      className="text-[11px] text-zinc-400 dark:text-zinc-500"
+                      className="text-[13px] text-zinc-400 dark:text-zinc-500"
                     >
                       {matchedFolders.length}
                     </Text>
@@ -655,14 +1082,14 @@ export function TasksScreen() {
                             <View className="flex-1 min-w-0">
                               <Text
                                 numberOfLines={1}
-                                className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                                className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                               >
                                 {folder.name}
                               </Text>
                               {parentPath ? (
                                 <Text
                                   numberOfLines={1}
-                                  className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5"
+                                  className="text-[13px] text-zinc-400 dark:text-zinc-500 mt-0.5"
                                 >
                                   {parentPath}
                                 </Text>
@@ -673,7 +1100,7 @@ export function TasksScreen() {
                           <View className="flex-row items-center gap-2 shrink-0">
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[11.5px] text-zinc-400 dark:text-zinc-500"
+                              className="text-[13.5px] text-zinc-400 dark:text-zinc-500"
                             >
                               {counts.subfolderCount > 0
                                 ? `${counts.subfolderCount} sub · `
@@ -693,12 +1120,12 @@ export function TasksScreen() {
               {matchedTasks.length > 0 ? (
                 <View>
                   <View className="flex-row items-center justify-between px-0.5 mb-2">
-                    <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                       Tugasan
                     </Text>
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
-                      className="text-[11px] text-zinc-400 dark:text-zinc-500"
+                      className="text-[13px] text-zinc-400 dark:text-zinc-500"
                     >
                       {matchedTasks.length}
                     </Text>
@@ -750,7 +1177,7 @@ export function TasksScreen() {
                               <View className="flex-row items-center gap-2 flex-wrap">
                                 <Text
                                   numberOfLines={1}
-                                  className={`text-[14px] md:text-[14.5px] lg:text-[15px] font-medium ${
+                                  className={`text-[16px] md:text-[16.5px] lg:text-[17px] font-medium ${
                                     isDone
                                       ? 'line-through text-zinc-400 dark:text-zinc-500'
                                       : 'text-zinc-900 dark:text-[#F4F4F5]'
@@ -760,7 +1187,7 @@ export function TasksScreen() {
                                 </Text>
 
                                 <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
-                                  <Text className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                                  <Text className="text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
                                     {recurrenceLabel}
                                   </Text>
                                 </View>
@@ -772,7 +1199,7 @@ export function TasksScreen() {
                                   <Folder size={10.5} color={colors.iconMuted} />
                                   <Text
                                     numberOfLines={1}
-                                    className="text-[11px] text-zinc-400 dark:text-zinc-500 flex-1"
+                                    className="text-[13px] text-zinc-400 dark:text-zinc-500 flex-1"
                                   >
                                     {folderPath}
                                   </Text>
@@ -782,7 +1209,7 @@ export function TasksScreen() {
                               {task.description ? (
                                 <Text
                                   numberOfLines={1}
-                                  className={`text-xs mt-0.5 ${
+                                  className={`text-[14px] mt-0.5 ${
                                     isDone
                                       ? 'text-zinc-400 dark:text-zinc-600'
                                       : 'text-zinc-500 dark:text-zinc-400'
@@ -796,7 +1223,7 @@ export function TasksScreen() {
                             {task.startTime ? (
                               <Text
                                 style={{ fontVariant: ['tabular-nums'] }}
-                                className="text-[11.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                                className="text-[13.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
                               >
                                 {task.startTime}
                                 {task.endTime ? ` – ${task.endTime}` : ''}
@@ -816,14 +1243,14 @@ export function TasksScreen() {
           <View className="gap-4">
             <View>
               <View className="flex-row items-center justify-between px-0.5 mb-2">
-                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                   {currentFolder
-                    ? `Belum Selesai dalam ${currentFolder.name}`
-                    : 'Tugasan Belum Selesai'}
+                    ? `Tugasan dalam ${currentFolder.name}`
+                    : 'Tugasan'}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[11px] text-zinc-400 dark:text-zinc-500"
+                  className="text-[13px] text-zinc-400 dark:text-zinc-500"
                 >
                   {unsettledTasksForScope.length}
                 </Text>
@@ -831,14 +1258,8 @@ export function TasksScreen() {
 
               {unsettledTasksForScope.length === 0 ? (
                 <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center">
-                  <View className="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/20 items-center justify-center mb-2.5">
-                    <Check size={18} color={colors.success} />
-                  </View>
-                  <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-800 dark:text-zinc-200">
+                  <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-800 dark:text-zinc-200">
                     Semua tugasan sudah selesai
-                  </Text>
-                  <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                    Tiada tugasan yang belum diselesaikan buat masa ini.
                   </Text>
                 </View>
               ) : (
@@ -874,12 +1295,12 @@ export function TasksScreen() {
                             <View className="flex-row items-center gap-2 flex-wrap">
                               <Text
                                 numberOfLines={1}
-                                className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                                className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                               >
                                 {task.title}
                               </Text>
                               <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
-                                <Text className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                                <Text className="text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
                                   {recurrenceLabel}
                                 </Text>
                               </View>
@@ -891,7 +1312,7 @@ export function TasksScreen() {
                                 <Folder size={10.5} color={colors.iconMuted} />
                                 <Text
                                   numberOfLines={1}
-                                  className="text-[11px] text-zinc-400 dark:text-zinc-500 flex-1"
+                                  className="text-[13px] text-zinc-400 dark:text-zinc-500 flex-1"
                                 >
                                   {folderPath}
                                 </Text>
@@ -901,7 +1322,7 @@ export function TasksScreen() {
                             {task.description ? (
                               <Text
                                 numberOfLines={1}
-                                className="text-xs mt-0.5 text-zinc-500 dark:text-zinc-400"
+                                className="text-[14px] mt-0.5 text-zinc-500 dark:text-zinc-400"
                               >
                                 {task.description}
                               </Text>
@@ -911,7 +1332,7 @@ export function TasksScreen() {
                           {task.startTime ? (
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[11.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                              className="text-[13.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
                             >
                               {task.startTime}
                               {task.endTime ? ` – ${task.endTime}` : ''}
@@ -929,12 +1350,12 @@ export function TasksScreen() {
             {settledTasksForScope.length > 0 ? (
               <View className="pt-2 border-t border-zinc-200/80 dark:border-[#242428]">
                 <View className="flex-row items-center justify-between px-0.5 mb-2">
-                  <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                     Selesai
                   </Text>
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-[11px] text-zinc-400 dark:text-zinc-500"
+                    className="text-[13px] text-zinc-400 dark:text-zinc-500"
                   >
                     {settledTasksForScope.length}
                   </Text>
@@ -974,12 +1395,12 @@ export function TasksScreen() {
                             <View className="flex-row items-center gap-2 flex-wrap">
                               <Text
                                 numberOfLines={1}
-                                className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium line-through text-zinc-400 dark:text-zinc-500"
+                                className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium line-through text-zinc-400 dark:text-zinc-500"
                               >
                                 {task.title}
                               </Text>
                               <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
-                                <Text className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                                <Text className="text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
                                   {recurrenceLabel}
                                 </Text>
                               </View>
@@ -991,7 +1412,7 @@ export function TasksScreen() {
                                 <Folder size={10.5} color={colors.iconMuted} />
                                 <Text
                                   numberOfLines={1}
-                                  className="text-[11px] text-zinc-400 dark:text-zinc-500 flex-1"
+                                  className="text-[13px] text-zinc-400 dark:text-zinc-500 flex-1"
                                 >
                                   {folderPath}
                                 </Text>
@@ -1001,7 +1422,7 @@ export function TasksScreen() {
                             {task.description ? (
                               <Text
                                 numberOfLines={1}
-                                className="text-xs mt-0.5 text-zinc-400 dark:text-zinc-600"
+                                className="text-[14px] mt-0.5 text-zinc-400 dark:text-zinc-600"
                               >
                                 {task.description}
                               </Text>
@@ -1011,7 +1432,7 @@ export function TasksScreen() {
                           {task.startTime ? (
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[11.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                              className="text-[13.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
                             >
                               {task.startTime}
                               {task.endTime ? ` – ${task.endTime}` : ''}
@@ -1032,10 +1453,10 @@ export function TasksScreen() {
               <View className="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A30] items-center justify-center mb-3">
                 <FolderPlus size={18} color={colors.iconStrong} />
               </View>
-              <Text className="text-[14px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+              <Text className="text-[16px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
                 Belum ada folder atau tugasan
               </Text>
-              <Text className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 text-center leading-5">
+              <Text className="text-[14px] text-zinc-500 dark:text-zinc-400 mt-1 text-center leading-5">
                 Tekan + untuk tambah folder atau tugasan.
               </Text>
             </View>
@@ -1057,12 +1478,12 @@ export function TasksScreen() {
               {currentFolderTasks.length > 0 ? (
                 <View>
                   <View className="flex-row items-center justify-between px-0.5 mb-2">
-                    <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                       Tugasan
                     </Text>
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
-                      className="text-[11px] text-zinc-400 dark:text-zinc-500"
+                      className="text-[13px] text-zinc-400 dark:text-zinc-500"
                     >
                       {currentFolderTasks.length}
                     </Text>
@@ -1130,7 +1551,7 @@ export function TasksScreen() {
                               <View className="flex-row items-center gap-2 flex-wrap">
                                 <Text
                                   numberOfLines={1}
-                                  className={`text-[14px] md:text-[14.5px] lg:text-[15px] font-medium ${
+                                  className={`text-[16px] md:text-[16.5px] lg:text-[17px] font-medium ${
                                     isDone
                                       ? 'line-through text-zinc-400 dark:text-zinc-500'
                                       : 'text-zinc-900 dark:text-[#F4F4F5]'
@@ -1140,7 +1561,7 @@ export function TasksScreen() {
                                 </Text>
 
                                 <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
-                                  <Text className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                                  <Text className="text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
                                     {recurrenceLabel}
                                   </Text>
                                 </View>
@@ -1150,7 +1571,7 @@ export function TasksScreen() {
                               {task.description ? (
                                 <Text
                                   numberOfLines={1}
-                                  className={`text-xs mt-0.5 ${
+                                  className={`text-[14px] mt-0.5 ${
                                     isDone
                                       ? 'text-zinc-400 dark:text-zinc-600'
                                       : 'text-zinc-500 dark:text-zinc-400'
@@ -1164,7 +1585,7 @@ export function TasksScreen() {
                             {task.startTime ? (
                               <Text
                                 style={{ fontVariant: ['tabular-nums'] }}
-                                className="text-[11.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                                className="text-[13.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
                               >
                                 {task.startTime}
                                 {task.endTime ? ` – ${task.endTime}` : ''}
@@ -1186,12 +1607,12 @@ export function TasksScreen() {
             {childFolders.length > 0 ? (
               <View>
                 <View className="flex-row items-center justify-between px-0.5 mb-2">
-                  <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                     Subfolder
                   </Text>
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-[11px] text-zinc-400 dark:text-zinc-500"
+                    className="text-[13px] text-zinc-400 dark:text-zinc-500"
                   >
                     {childFolders.length}
                   </Text>
@@ -1231,7 +1652,7 @@ export function TasksScreen() {
                           <Folder size={16} color={colors.iconStrong} strokeWidth={1.8} />
                           <Text
                             numberOfLines={1}
-                            className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5] flex-1"
+                            className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-900 dark:text-[#F4F4F5] flex-1"
                           >
                             {folder.name}
                           </Text>
@@ -1240,7 +1661,7 @@ export function TasksScreen() {
                         <View className="flex-row items-center gap-2 shrink-0">
                           <Text
                             style={{ fontVariant: ['tabular-nums'] }}
-                            className="text-[11.5px] text-zinc-400 dark:text-zinc-500"
+                            className="text-[13.5px] text-zinc-400 dark:text-zinc-500"
                           >
                             {counts.subfolderCount > 0
                               ? `${counts.subfolderCount} sub · `
@@ -1259,12 +1680,12 @@ export function TasksScreen() {
             {/* Tasks Grouped List */}
             <View>
               <View className="flex-row items-center justify-between px-0.5 mb-2">
-                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                   Tugasan
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[11px] text-zinc-400 dark:text-zinc-500"
+                  className="text-[13px] text-zinc-400 dark:text-zinc-500"
                 >
                   {currentFolderTasks.length}
                 </Text>
@@ -1272,10 +1693,10 @@ export function TasksScreen() {
 
               {currentFolderTasks.length === 0 ? (
                 <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center">
-                  <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-800 dark:text-zinc-200">
+                  <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-800 dark:text-zinc-200">
                     Belum ada tugasan dalam folder ini
                   </Text>
-                  <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
+                  <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
                     Tekan + untuk tambah tugasan atau subfolder.
                   </Text>
                 </View>
@@ -1342,7 +1763,7 @@ export function TasksScreen() {
                             <View className="flex-row items-center gap-2 flex-wrap">
                               <Text
                                 numberOfLines={1}
-                                className={`text-[14px] md:text-[14.5px] lg:text-[15px] font-medium ${
+                                className={`text-[16px] md:text-[16.5px] lg:text-[17px] font-medium ${
                                   isDone
                                     ? 'line-through text-zinc-400 dark:text-zinc-500'
                                     : 'text-zinc-900 dark:text-[#F4F4F5]'
@@ -1352,7 +1773,7 @@ export function TasksScreen() {
                               </Text>
 
                               <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
-                                <Text className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                                <Text className="text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
                                   {recurrenceLabel}
                                 </Text>
                               </View>
@@ -1362,7 +1783,7 @@ export function TasksScreen() {
                             {task.description ? (
                               <Text
                                 numberOfLines={1}
-                                className={`text-xs mt-0.5 ${
+                                className={`text-[14px] mt-0.5 ${
                                   isDone
                                     ? 'text-zinc-400 dark:text-zinc-600'
                                     : 'text-zinc-500 dark:text-zinc-400'
@@ -1376,7 +1797,7 @@ export function TasksScreen() {
                           {task.startTime ? (
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[11.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                              className="text-[13.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
                             >
                               {task.startTime}
                               {task.endTime ? ` – ${task.endTime}` : ''}
@@ -1444,7 +1865,7 @@ export function TasksScreen() {
                 }}
                 className="flex-row items-center gap-2.5 bg-white dark:bg-[#141416] border border-zinc-200 dark:border-[#242428] rounded-xl pl-3.5 pr-3 py-2.5 shadow-lg"
               >
-                <Text className="text-xs font-semibold text-zinc-800 dark:text-zinc-100">
+                <Text className="text-[14px] font-semibold text-zinc-800 dark:text-zinc-100">
                   {currentFolder ? 'Subfolder' : 'Folder Baru'}
                 </Text>
                 <View className="w-7 h-7 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center">
@@ -1480,7 +1901,7 @@ export function TasksScreen() {
                 }}
                 className="flex-row items-center gap-2.5 bg-white dark:bg-[#141416] border border-zinc-200 dark:border-[#242428] rounded-xl pl-3.5 pr-3 py-2.5 shadow-lg"
               >
-                <Text className="text-xs font-semibold text-zinc-800 dark:text-zinc-100">
+                <Text className="text-[14px] font-semibold text-zinc-800 dark:text-zinc-100">
                   Tugasan Baru
                 </Text>
                 <View className="w-7 h-7 rounded-lg bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center">
@@ -1536,7 +1957,7 @@ export function TasksScreen() {
         deleteLabel="Padam Folder"
         scrollable={false}
       >
-            <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
               Nama Folder
             </Text>
             <TextInput
@@ -1544,14 +1965,14 @@ export function TasksScreen() {
               value={folderName}
               onChangeText={setFolderName}
               placeholder="Cth: Rumah, Kerja, Dapur, Projek A"
-              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13.5px] text-zinc-900 dark:text-[#F4F4F5] mb-5"
+              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-5"
             />
 
             <Pressable
               onPress={handleSaveFolder}
               className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
             >
-              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
+              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
                 Simpan
               </Text>
             </Pressable>
@@ -1574,7 +1995,7 @@ export function TasksScreen() {
         }
         deleteLabel="Padam Tugasan"
       >
-            <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
               Nama Tugasan
             </Text>
             <TextInput
@@ -1582,10 +2003,10 @@ export function TasksScreen() {
               value={title}
               onChangeText={setTitle}
               placeholder="Cth: Kemas Dapur / Semak Invois"
-              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
+              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
             />
 
-            <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
               Penerangan (Pilihan)
             </Text>
             <TextInput
@@ -1596,10 +2017,10 @@ export function TasksScreen() {
               numberOfLines={3}
               textAlignVertical="top"
               placeholder="Tambah nota atau butiran tugasan..."
-              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3.5 min-h-[68px]"
+              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3.5 min-h-[68px]"
             />
 
-            <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
               Kekerapan
             </Text>
             <View className="flex-row gap-1.5 mb-3.5 flex-wrap">
@@ -1616,7 +2037,7 @@ export function TasksScreen() {
                     }`}
                   >
                     <Text
-                      className={`text-xs font-medium ${
+                      className={`text-[14px] font-medium ${
                         active
                           ? 'text-white dark:text-[#0A0A0B]'
                           : 'text-zinc-600 dark:text-zinc-300'
@@ -1631,7 +2052,7 @@ export function TasksScreen() {
 
             {recurrence === 'weekly' ? (
               <View className="mb-3.5">
-                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                   Pilih Hari
                 </Text>
                 <View className="flex-row gap-1.5 flex-wrap">
@@ -1648,7 +2069,7 @@ export function TasksScreen() {
                         }`}
                       >
                         <Text
-                          className={`text-xs font-medium ${
+                          className={`text-[14px] font-medium ${
                             selected
                               ? 'text-white dark:text-[#0A0A0B]'
                               : 'text-zinc-600 dark:text-zinc-300'
@@ -1666,12 +2087,12 @@ export function TasksScreen() {
             {recurrence === 'monthly' ? (
               <View className="mb-3.5">
                 <View className="flex-row items-center justify-between mb-1.5">
-                  <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                     Pilih Hari Dalam Bulan
                   </Text>
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-[11px] text-zinc-400 dark:text-zinc-500"
+                    className="text-[13px] text-zinc-400 dark:text-zinc-500"
                   >
                     {formatMonthlyDays(monthlyDays)}
                   </Text>
@@ -1691,7 +2112,7 @@ export function TasksScreen() {
                       >
                         <Text
                           style={{ fontVariant: ['tabular-nums'] }}
-                          className={`text-xs font-medium ${
+                          className={`text-[14px] font-medium ${
                             selected
                               ? 'text-white dark:text-[#0A0A0B]'
                               : 'text-zinc-600 dark:text-zinc-300'
@@ -1737,7 +2158,7 @@ export function TasksScreen() {
               onPress={handleSaveTask}
               className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
             >
-              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
+              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
                 Simpan
               </Text>
             </Pressable>
@@ -1759,6 +2180,8 @@ export function TasksScreen() {
           setPendingDelete(null);
         }}
       />
+        </Animated.View>
+      </View>
     </SafeAreaView>
   );
 }

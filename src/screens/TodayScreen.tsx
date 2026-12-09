@@ -1,5 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
+  PanResponder,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -7,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import {
   ArrowRight,
   BookOpen,
@@ -17,20 +21,25 @@ import {
   Folder,
   Inbox,
 } from 'lucide-react-native';
+import { getLeftDrawerWidth } from '../components/LeftSideDrawer';
 import { ProgressRing } from '../components/ProgressRing';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
+import { TaskCompleteCelebration } from '../components/TaskCompleteCelebration';
 import { useScreenRefresh } from '../hooks/useScreenRefresh';
 import { useAppStore } from '../store/useAppStore';
 import type { RecurrenceType, Task, TaskFolder } from '../types/models';
+import { triggerAllTasksCompletedFeedback } from '../utils/celebrationFeedback';
 import {
   calculateDailyStreak,
   daysUntilDate,
   formatCurrency,
   formatDisplayDate,
   getNextBillingDateForSub,
+  getSubscriptionCycleKey,
   isTaskScheduledForDate,
 } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
+import { useModalBackdropStore } from '../theme/useModalBackdrop';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
@@ -48,6 +57,8 @@ export function TodayScreen() {
   const { colors } = useThemeColors();
   const { progressRingSize, iconMd } = useResponsive();
   const navigation = useNavigation<any>();
+  const [selectedFolderTab, setSelectedFolderTab] = useState<string>('all');
+  const [showCelebration, setShowCelebration] = useState(false);
   const {
     scrollViewRef,
     isRefreshing,
@@ -64,7 +75,6 @@ export function TodayScreen() {
   const debts = useAppStore((s) => s.debts);
   const toggleTaskDoneToday = useAppStore((s) => s.toggleTaskDoneToday);
   const toggleDebtSettled = useAppStore((s) => s.toggleDebtSettled);
-  const [selectedFolderTab, setSelectedFolderTab] = useState<string>('all');
 
   const todayTasks = useMemo(
     () =>
@@ -93,6 +103,19 @@ export function TodayScreen() {
   const completedCount = todayTasks.filter((t) => completedIds.has(t.id)).length;
   const progressRatio = todayTasks.length > 0 ? completedCount / todayTasks.length : 0;
   const progressPct = Math.round(progressRatio * 100);
+
+  const handleToggleTask = (taskId: string) => {
+    const wasDone = completedIds.has(taskId);
+    const willCompleteAll =
+      !wasDone && todayTasks.length > 0 && completedCount + 1 >= todayTasks.length;
+
+    toggleTaskDoneToday(taskId);
+
+    if (willCompleteAll) {
+      triggerAllTasksCompletedFeedback();
+      setShowCelebration(true);
+    }
+  };
 
   const groupedTasks = useMemo(() => {
     const folderMap = new Map<string, TaskFolder>();
@@ -181,8 +204,10 @@ export function TodayScreen() {
       .filter(
         (item): item is { sub: (typeof subscriptions)[number]; nextDueIso: string } => {
           if (!item.nextDueIso) return false;
+          const cycleKey = getSubscriptionCycleKey(item.sub, todayIso);
+          if (item.sub.paidCycles?.[cycleKey]) return false;
           const days = daysUntilDate(item.nextDueIso);
-          return days >= 0 && days <= 7;
+          return days >= 0 && days <= 3;
         }
       )
       .sort((a, b) => daysUntilDate(a.nextDueIso) - daysUntilDate(b.nextDueIso));
@@ -201,11 +226,185 @@ export function TodayScreen() {
     [debts]
   );
 
+  // Threads-style left drawer state + 1:1 finger-tracking swipe-right to open
+  const isFocused = useIsFocused();
+  const openSheetCount = useModalBackdropStore((s) => s.openCount);
+  const [menuDrawerVisible, setMenuDrawerVisible] = useState(false);
+  const [isDrawerDragging, setIsDrawerDragging] = useState(false);
+
+  const drawerWidth = getLeftDrawerWidth();
+  const drawerTranslateX = useRef(new Animated.Value(-drawerWidth)).current;
+
+  const edgeSwipePanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponderCapture: (_, gs) =>
+          !menuDrawerVisible &&
+          openSheetCount === 0 &&
+          gs.dx > 12 &&
+          Math.abs(gs.dx) > Math.abs(gs.dy) * 1.4,
+        onMoveShouldSetPanResponder: (_, gs) =>
+          !menuDrawerVisible &&
+          openSheetCount === 0 &&
+          gs.dx > 12 &&
+          Math.abs(gs.dx) > Math.abs(gs.dy) * 1.4,
+        onPanResponderGrant: () => {
+          setIsDrawerDragging(true);
+        },
+        onPanResponderMove: (_, gs) => {
+          const nextX = Math.max(-drawerWidth, Math.min(0, -drawerWidth + gs.dx));
+          drawerTranslateX.setValue(nextX);
+        },
+        onPanResponderRelease: (_, gs) => {
+          if (gs.dx > drawerWidth * 0.25 || gs.vx > 0.35) {
+            setMenuDrawerVisible(true);
+            setIsDrawerDragging(false);
+          } else {
+            Animated.timing(drawerTranslateX, {
+              toValue: -drawerWidth,
+              duration: 180,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }).start(() => {
+              setIsDrawerDragging(false);
+            });
+          }
+        },
+        onPanResponderTerminate: () => {
+          Animated.timing(drawerTranslateX, {
+            toValue: -drawerWidth,
+            duration: 160,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }).start(() => {
+            setIsDrawerDragging(false);
+          });
+        },
+      }),
+    [menuDrawerVisible, openSheetCount, drawerWidth, drawerTranslateX]
+  );
+
+  // Web: 1:1 pointer & touch drag-right-to-open attached directly to window
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    if (!isFocused || menuDrawerVisible || openSheetCount > 0) return;
+
+    let tracking = false;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let lastDx = 0;
+
+    const shouldIgnoreTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el || typeof el.closest !== 'function') return false;
+      return Boolean(
+        el.closest('input, textarea, select, [data-no-drawer-swipe="true"]')
+      );
+    };
+
+    const onStart = (x: number, y: number, target: EventTarget | null) => {
+      if (shouldIgnoreTarget(target)) return;
+      tracking = true;
+      dragging = false;
+      startX = x;
+      startY = y;
+      lastDx = 0;
+    };
+
+    const onMove = (x: number, y: number) => {
+      if (!tracking) return;
+      const dx = x - startX;
+      const dy = y - startY;
+      if (!dragging) {
+        if (Math.abs(dy) > 20 && Math.abs(dy) > Math.abs(dx)) {
+          tracking = false;
+          return;
+        }
+        if (dx > 8 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+          dragging = true;
+          setIsDrawerDragging(true);
+        } else {
+          return;
+        }
+      }
+      lastDx = Math.max(0, Math.min(drawerWidth, dx));
+      drawerTranslateX.setValue(-drawerWidth + lastDx);
+    };
+
+    const onEnd = () => {
+      if (!tracking) return;
+      tracking = false;
+      if (!dragging) return;
+      dragging = false;
+
+      if (lastDx > drawerWidth * 0.25) {
+        setMenuDrawerVisible(true);
+        setIsDrawerDragging(false);
+      } else {
+        Animated.timing(drawerTranslateX, {
+          toValue: -drawerWidth,
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }).start(() => {
+          setIsDrawerDragging(false);
+        });
+      }
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      onStart(e.clientX, e.clientY, e.target);
+    };
+    const handlePointerMove = (e: PointerEvent) => {
+      onMove(e.clientX, e.clientY);
+    };
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      onStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      onMove(e.touches[0].clientX, e.touches[0].clientY);
+    };
+
+    window.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerup', onEnd, { passive: true });
+    window.addEventListener('pointercancel', onEnd, { passive: true });
+    window.addEventListener('touchstart', handleTouchStart, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: true });
+    window.addEventListener('touchend', onEnd, { passive: true });
+    window.addEventListener('touchcancel', onEnd, { passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      window.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', onEnd);
+      window.removeEventListener('touchcancel', onEnd);
+    };
+  }, [isFocused, menuDrawerVisible, openSheetCount, drawerWidth, drawerTranslateX]);
+
   return (
-    <SafeAreaView className="flex-1 bg-[#F7F7F8] dark:bg-[#0A0A0B]" edges={['top']}>
+    <SafeAreaView
+      className="flex-1 bg-[#F7F7F8] dark:bg-[#0A0A0B]"
+      edges={['top']}
+      {...(Platform.OS !== 'web' ? edgeSwipePanResponder.panHandlers : {})}
+    >
       <SyncStatusHeader
         title="@BolehBoss"
         fancyTitle
+        showBackup
+        drawerVisible={menuDrawerVisible}
+        onDrawerVisibleChange={setMenuDrawerVisible}
+        drawerTranslateX={drawerTranslateX}
+        isDrawerDragging={isDrawerDragging}
         isRefreshing={isRefreshing}
         pullProgress={pullProgress}
       />
@@ -238,13 +437,13 @@ export function TodayScreen() {
               <ProgressRing progress={progressRatio} size={progressRingSize} />
 
               <View className="flex-1 min-w-0">
-                <Text className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
                   Fokus Harian
                 </Text>
 
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[16px] md:text-[18px] lg:text-[19px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+                  className="text-[18px] md:text-[20px] lg:text-[21px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
                 >
                   {completedCount}
                   <Text className="text-zinc-400 dark:text-zinc-500">
@@ -269,14 +468,14 @@ export function TodayScreen() {
         {/* 2. Tugasan Belum Selesai — Grouped by Folder */}
         <View>
           <View className="flex-row items-center justify-between px-0.5 mb-2">
-            <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            <Text className="text-[14px] font-semibold text-zinc-900 dark:text-white">
               Tugasan
             </Text>
             <Pressable
               onPress={() => navigation.navigate('Tugasan')}
               className="flex-row items-center gap-0.5"
             >
-              <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                 Urus Semua
               </Text>
               <ChevronRight size={13} color={colors.icon} />
@@ -298,7 +497,7 @@ export function TodayScreen() {
                 }`}
               >
                 <Text
-                  className={`text-xs font-semibold ${
+                  className={`text-[14px] font-semibold ${
                     selectedFolderTab === 'all'
                       ? 'text-white dark:text-[#0A0A0B]'
                       : 'text-zinc-600 dark:text-zinc-400'
@@ -308,7 +507,7 @@ export function TodayScreen() {
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className={`text-[10.5px] ${
+                  className={`text-[12.5px] ${
                     selectedFolderTab === 'all'
                       ? 'text-zinc-300 dark:text-zinc-600'
                       : 'text-zinc-400 dark:text-zinc-500'
@@ -338,7 +537,7 @@ export function TodayScreen() {
                     />
                     <Text
                       numberOfLines={1}
-                      className={`text-xs font-semibold ${
+                      className={`text-[14px] font-semibold ${
                         active
                           ? 'text-white dark:text-[#0A0A0B]'
                           : 'text-zinc-600 dark:text-zinc-400'
@@ -348,7 +547,7 @@ export function TodayScreen() {
                     </Text>
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
-                      className={`text-[10.5px] ${
+                      className={`text-[12.5px] ${
                         active
                           ? 'text-zinc-300 dark:text-zinc-600'
                           : 'text-zinc-400 dark:text-zinc-500'
@@ -364,13 +563,13 @@ export function TodayScreen() {
 
           {groupedTasks.length === 0 ? (
             <View className="bg-white dark:bg-[#141416] rounded-xl px-4 py-5 border border-zinc-200/90 dark:border-[#242428] items-center">
-              <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-700 dark:text-zinc-300">
+              <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-700 dark:text-zinc-300">
                 {todayTasks.length > 0
                   ? 'Semua tugasan hari ini selesai'
                   : 'Tiada tugasan hari ini'}
               </Text>
               {todayTasks.length === 0 ? (
-                <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
+                <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
                   Tambah di tab Tugasan.
                 </Text>
               ) : null}
@@ -404,14 +603,14 @@ export function TodayScreen() {
                           />
                           <Text
                             numberOfLines={1}
-                            className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 flex-1"
+                            className="text-[13px] font-semibold text-zinc-600 dark:text-zinc-300 flex-1"
                           >
                             {group.label}
                           </Text>
                         </View>
                         <Text
                           style={{ fontVariant: ['tabular-nums'] }}
-                          className="text-[10px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                          className="text-[12px] text-zinc-400 dark:text-zinc-500 shrink-0"
                         >
                           {group.items.length}
                         </Text>
@@ -427,7 +626,7 @@ export function TodayScreen() {
                       return (
                         <Pressable
                           key={task.id}
-                          onPress={() => toggleTaskDoneToday(task.id)}
+                          onPress={() => handleToggleTask(task.id)}
                           className={`py-3 px-4 flex-row items-center justify-between gap-3 ${
                             idx > 0
                               ? 'border-t border-black/5 dark:border-white/5'
@@ -451,7 +650,7 @@ export function TodayScreen() {
                               <View className="flex-row items-center gap-1.5 flex-wrap">
                                 <Text
                                   numberOfLines={1}
-                                  className={`text-[14px] md:text-[14.5px] lg:text-[15px] font-medium ${
+                                  className={`text-[16px] md:text-[16.5px] lg:text-[17px] font-medium ${
                                     isDone
                                       ? 'line-through text-zinc-400 dark:text-zinc-500'
                                       : 'text-zinc-900 dark:text-[#F4F4F5]'
@@ -460,7 +659,7 @@ export function TodayScreen() {
                                   {task.title}
                                 </Text>
                                 <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
-                                  <Text className="text-[9.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                                  <Text className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
                                     {RECURRENCE_SHORT_LABEL[task.recurrenceType]}
                                   </Text>
                                 </View>
@@ -469,7 +668,7 @@ export function TodayScreen() {
                                     <Flame size={10} color="#F97316" strokeWidth={2.2} />
                                     <Text
                                       style={{ fontVariant: ['tabular-nums'] }}
-                                      className="text-[10px] font-semibold text-orange-600 dark:text-orange-400"
+                                      className="text-[12px] font-semibold text-orange-600 dark:text-orange-400"
                                     >
                                       {streak}h
                                     </Text>
@@ -479,7 +678,7 @@ export function TodayScreen() {
                               {task.description ? (
                                 <Text
                                   numberOfLines={1}
-                                  className={`text-xs mt-0.5 ${
+                                  className={`text-[14px] mt-0.5 ${
                                     isDone
                                       ? 'text-zinc-400 dark:text-zinc-600'
                                       : 'text-zinc-500 dark:text-zinc-400'
@@ -494,7 +693,7 @@ export function TodayScreen() {
                           {task.startTime ? (
                             <Text
                               style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[11.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                              className="text-[13.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
                             >
                               {task.startTime}
                               {task.endTime ? ` – ${task.endTime}` : ''}
@@ -511,18 +710,18 @@ export function TodayScreen() {
           )}
         </View>
 
-        {/* 3. Amaran Komitmen (7 Hari) — Hidden until there are upcoming bills */}
+        {/* 3. Komitmen (3 Hari) — Hidden until there are upcoming bills */}
         {upcomingSubs.length > 0 ? (
           <View>
             <View className="flex-row items-center justify-between px-0.5 mb-2">
               <View className="flex-row items-center gap-2">
-                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                  Amaran Komitmen (7 Hari)
+                <Text className="text-[14px] font-semibold text-zinc-900 dark:text-white">
+                  Komitmen
                 </Text>
                 <View className="px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-[#1C1C1F]">
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-[10px] text-zinc-600 dark:text-zinc-400"
+                    className="text-[12px] text-zinc-600 dark:text-zinc-400"
                   >
                     {upcomingSubs.length}
                   </Text>
@@ -538,7 +737,7 @@ export function TodayScreen() {
                 }
                 className="flex-row items-center gap-0.5"
               >
-                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                   Lihat Semua
                 </Text>
                 <ChevronRight size={13} color={colors.icon} />
@@ -581,37 +780,16 @@ export function TodayScreen() {
                       <View className="flex-row items-center gap-2 flex-wrap flex-1 min-w-0">
                         <Text
                           numberOfLines={1}
-                          className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                          className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                         >
                           {sub.serviceName}
                         </Text>
-
-                        {isToday ? (
-                          <View className="px-1.5 py-0.5 rounded bg-red-500/10 border border-red-500/20">
-                            <Text className="text-[10.5px] font-medium text-red-600 dark:text-red-400">
-                              Hari ini
-                            </Text>
-                          </View>
-                        ) : isSoon ? (
-                          <View className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/20">
-                            <Text className="text-[10.5px] font-medium text-amber-700 dark:text-amber-400">
-                              {days} hari lagi
-                            </Text>
-                          </View>
-                        ) : (
-                          <Text
-                            style={{ fontVariant: ['tabular-nums'] }}
-                            className="text-[11.5px] text-zinc-500 dark:text-zinc-500"
-                          >
-                            {days} hari · {formatDisplayDate(nextDueIso)}
-                          </Text>
-                        )}
                       </View>
                     </View>
 
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
-                      className="text-[13px] font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
+                      className="text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
                     >
                       {formatCurrency(sub.amount, sub.currency)}
                     </Text>
@@ -623,18 +801,18 @@ export function TodayScreen() {
           </View>
         ) : null}
 
-        {/* 3b. Amaran Hutang (3 Hari Sebelum Tarikh Jangka Bayar) — Hidden until there are due debts */}
+        {/* 3b. Hutang (3 Hari Sebelum Tarikh Jangka Bayar) — Hidden until there are due debts */}
         {dueDebtAlerts.length > 0 ? (
           <View>
             <View className="flex-row items-center justify-between px-0.5 mb-2">
               <View className="flex-row items-center gap-2">
-                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                  Amaran Hutang (3 Hari)
+                <Text className="text-[14px] font-semibold text-zinc-900 dark:text-white">
+                  Hutang
                 </Text>
                 <View className="px-1.5 py-0.5 rounded bg-amber-500/15 dark:bg-amber-500/15">
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-[10px] font-semibold text-amber-700 dark:text-amber-400"
+                    className="text-[12px] font-semibold text-amber-700 dark:text-amber-400"
                   >
                     {dueDebtAlerts.length}
                   </Text>
@@ -649,7 +827,7 @@ export function TodayScreen() {
                 }
                 className="flex-row items-center gap-0.5"
               >
-                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                   Lihat Semua
                 </Text>
                 <ChevronRight size={13} color={colors.icon} />
@@ -701,52 +879,31 @@ export function TodayScreen() {
                         <View className="flex-row items-center gap-2 flex-wrap">
                           <Text
                             numberOfLines={1}
-                            className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                            className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                           >
                             {debt.personName}
                           </Text>
 
                           <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
-                            <Text className="text-[10px] font-medium text-zinc-600 dark:text-zinc-400">
+                            <Text className="text-[12px] font-medium text-zinc-600 dark:text-zinc-400">
                               {debt.debtType === 'given' ? 'Memberi Hutang' : 'Berhutang'}
-                            </Text>
-                          </View>
-
-                          <View
-                            className={`px-1.5 py-0.5 rounded border ${
-                              isUrgent
-                                ? 'bg-red-500/10 border-red-500/20'
-                                : 'bg-amber-500/10 border-amber-500/20'
-                            }`}
-                          >
-                            <Text
-                              className={`text-[10.5px] font-medium ${
-                                isUrgent
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : 'text-amber-700 dark:text-amber-400'
-                              }`}
-                            >
-                              {days < 0
-                                ? `Lewat ${Math.abs(days)} hari`
-                                : days === 0
-                                ? 'Hari ini'
-                                : `${days} hari lagi`}
                             </Text>
                           </View>
                         </View>
 
-                        <Text
-                          style={{ fontVariant: ['tabular-nums'] }}
-                          className="text-[11.5px] text-zinc-500 dark:text-zinc-500 mt-0.5"
-                        >
-                          {formatDisplayDate(debt.dueDate!)}
-                          {debt.title ? ` · ${debt.title}` : ''}
-                        </Text>
+                        {debt.title ? (
+                          <Text
+                            numberOfLines={1}
+                            className="text-[13.5px] text-zinc-500 dark:text-zinc-500 mt-0.5"
+                          >
+                            {debt.title}
+                          </Text>
+                        ) : null}
                       </View>
 
                       <Text
                         style={{ fontVariant: ['tabular-nums'] }}
-                        className="text-[13px] font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
+                        className="text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5] shrink-0"
                       >
                         {formatCurrency(remaining, debt.currency)}
                       </Text>
@@ -769,20 +926,25 @@ export function TodayScreen() {
               <BookOpen size={iconMd} color={colors.iconStrong} strokeWidth={1.8} />
             </View>
             <View className="flex-1 min-w-0">
-              <Text className="text-[14px] md:text-[14.5px] lg:text-[15px] font-medium text-zinc-900 dark:text-[#F4F4F5]">
+              <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-900 dark:text-[#F4F4F5]">
                 Tulis Diari Hari Ini
               </Text>
             </View>
           </View>
 
           <View className="flex-row items-center gap-1 shrink-0">
-            <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
               Buka
             </Text>
             <ArrowRight size={13} color={colors.icon} />
           </View>
         </Pressable>
       </ScrollView>
+
+      <TaskCompleteCelebration
+        visible={showCelebration}
+        onFinish={() => setShowCelebration(false)}
+      />
     </SafeAreaView>
   );
 }

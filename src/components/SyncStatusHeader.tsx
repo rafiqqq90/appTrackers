@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Platform,
   Pressable,
   Share,
@@ -10,22 +11,20 @@ import {
 } from 'react-native';
 import {
   CheckCircle2,
+  ChevronRight,
   Cloud,
   CloudUpload,
   Copy,
   Download,
   FileUp,
   LogOut,
+  Menu,
   Upload,
 } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
 import { BolehBossLogo } from './BolehBossLogo';
 import { FormModal } from './FormModal';
-import {
-  getSupabaseConfig,
-  isSupabaseConfigured,
-  saveSupabaseConfig,
-} from '../services/supabaseClient';
+import { LeftSideDrawer } from './LeftSideDrawer';
 import { useAppStore } from '../store/useAppStore';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
@@ -38,6 +37,11 @@ interface SyncStatusHeaderProps {
   isRefreshing?: boolean;
   pullProgress?: number;
   fancyTitle?: boolean;
+  showBackup?: boolean;
+  drawerVisible?: boolean;
+  onDrawerVisibleChange?: (visible: boolean) => void;
+  drawerTranslateX?: Animated.Value;
+  isDrawerDragging?: boolean;
 }
 
 type BackupTab = 'cloud' | 'file';
@@ -48,6 +52,11 @@ export function SyncStatusHeader({
   isRefreshing = false,
   pullProgress = 0,
   fancyTitle = false,
+  showBackup = false,
+  drawerVisible: controlledDrawerVisible,
+  onDrawerVisibleChange,
+  drawerTranslateX,
+  isDrawerDragging = false,
 }: SyncStatusHeaderProps) {
   const { colors } = useThemeColors();
   const { width, isDesktop, isTablet, iconSm } = useResponsive();
@@ -68,7 +77,6 @@ export function SyncStatusHeader({
   const authEmail = useAppStore((s) => s.authEmail);
   const isCloudConnected = useAppStore((s) => s.isCloudConnected);
   const lastSyncedAt = useAppStore((s) => s.lastSyncedAt);
-  const initCloudAuth = useAppStore((s) => s.initCloudAuth);
   const signInWithGoogleCloud = useAppStore((s) => s.signInWithGoogleCloud);
   const signInCloud = useAppStore((s) => s.signInCloud);
   const signUpCloud = useAppStore((s) => s.signUpCloud);
@@ -78,12 +86,16 @@ export function SyncStatusHeader({
   const importBackupJson = useAppStore((s) => s.importBackupJson);
 
   const [modalVisible, setModalVisible] = useState(false);
+  const [internalDrawerVisible, setInternalDrawerVisible] = useState(false);
   const [activeTab, setActiveTab] = useState<BackupTab>('cloud');
 
+  const isDrawerOpen = controlledDrawerVisible ?? internalDrawerVisible;
+  const setDrawerOpen = (next: boolean) => {
+    setInternalDrawerVisible(next);
+    onDrawerVisibleChange?.(next);
+  };
+
   // Supabase Cloud Sync state
-  const [sbUrl, setSbUrl] = useState(() => getSupabaseConfig().url);
-  const [sbAnonKey, setSbAnonKey] = useState(() => getSupabaseConfig().anonKey);
-  const [editingSbConfig, setEditingSbConfig] = useState(() => !isSupabaseConfigured());
   const [cloudEmail, setCloudEmail] = useState('');
   const [cloudPassword, setCloudPassword] = useState('');
   const [cloudBusy, setCloudBusy] = useState<'google' | 'login' | 'signup' | 'sync' | 'logout' | null>(null);
@@ -98,18 +110,6 @@ export function SyncStatusHeader({
 
   const financeTotalCount =
     incomes.length + subscriptions.length + expenses.length + debts.length;
-
-  const handleSaveSbConfig = () => {
-    setStatusMsg(null);
-    if (!sbUrl.trim().startsWith('http') || !sbAnonKey.trim()) {
-      setStatusMsg({ type: 'error', text: 'Masukkan URL & Anon Key Supabase yang sah.' });
-      return;
-    }
-    saveSupabaseConfig(sbUrl, sbAnonKey);
-    initCloudAuth();
-    setEditingSbConfig(false);
-    setStatusMsg({ type: 'success', text: 'Tetapan Supabase disimpan.' });
-  };
 
   const handleCloudGoogleLogin = async () => {
     setStatusMsg(null);
@@ -320,7 +320,19 @@ export function SyncStatusHeader({
   return (
     <>
       <View className="relative z-40 flex-row items-center justify-between px-4 md:px-6 py-3 md:py-3.5 bg-[#F7F7F8]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md md:border-b md:border-zinc-200/80 md:dark:border-[#242428]">
-        <View className="flex-row items-center gap-2.5 flex-1 pr-3 min-w-0">
+        <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
+          {showBackup ? (
+            <Pressable
+              onPress={() => setDrawerOpen(true)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Buka menu"
+              className="w-9 h-9 rounded-lg items-center justify-center active:bg-zinc-200/70 dark:active:bg-[#1C1C1F] shrink-0"
+            >
+              <Menu size={22} color={colors.icon} strokeWidth={2} />
+            </Pressable>
+          ) : null}
+
           {fancyTitle ? (
             <BolehBossLogo
               title={title}
@@ -339,24 +351,66 @@ export function SyncStatusHeader({
             </Text>
           )}
         </View>
-
-        <Pressable
-          onPress={handleOpenModal}
-          accessibilityRole="button"
-          accessibilityLabel="Backup dan Pulih Data"
-          className="flex-row items-center gap-1.5 px-3 md:px-3.5 h-8 md:h-9 rounded-lg border border-zinc-200 dark:border-[#242428] bg-white dark:bg-[#141416]"
-        >
-          <Cloud
-            size={iconSm}
-            color={isCloudConnected ? colors.success : colors.iconStrong}
-            strokeWidth={1.9}
-          />
-          <Text className="text-xs md:text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-            {isCloudConnected ? 'Synced' : 'Backup'}
-          </Text>
-        </Pressable>
       </View>
 
+      {showBackup ? (
+        <LeftSideDrawer
+          visible={isDrawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          externalTranslateX={drawerTranslateX}
+          isExternalDragging={isDrawerDragging}
+        >
+          <View className="flex-1 px-4 justify-between">
+            <View>
+              {/* Drawer Header */}
+              <View className="pb-4 mb-4 border-b border-black/5 dark:border-white/5">
+                <Text className="text-[19px] font-bold tracking-tight text-zinc-900 dark:text-[#F4F4F5]">
+                  Setting
+                </Text>
+              </View>
+
+              {/* Backup & Sync Button */}
+              <Pressable
+                onPress={() => {
+                  setDrawerOpen(false);
+                  setTimeout(() => {
+                    handleOpenModal();
+                  }, 180);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Backup dan Pulih Data"
+                className="flex-row items-center justify-between px-3.5 py-3 rounded-xl bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] active:bg-zinc-100 dark:active:bg-[#1C1C1F]"
+              >
+                <View className="flex-row items-center gap-3 flex-1 min-w-0">
+                  <View className="w-9 h-9 rounded-lg bg-zinc-200/70 dark:bg-[#1C1C1F] items-center justify-center shrink-0">
+                    <Cloud
+                      size={18}
+                      color={isCloudConnected ? colors.success : colors.iconStrong}
+                      strokeWidth={1.9}
+                    />
+                  </View>
+                  <View className="flex-1 min-w-0">
+                    <Text className="text-[15px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+                      {isCloudConnected ? 'Synced' : 'Backup'}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      className="text-[12.5px] text-zinc-500 dark:text-zinc-400 mt-0.5"
+                    >
+                      {isCloudConnected
+                        ? authEmail || 'Cloud Sync aktif'
+                        : 'Cloud Sync & Fail (.json)'}
+                    </Text>
+                  </View>
+                </View>
+                <ChevronRight size={16} color={colors.icon} />
+              </Pressable>
+            </View>
+          </View>
+        </LeftSideDrawer>
+      ) : null}
+
+      {showBackup ? (
       <FormModal
         visible={modalVisible}
         title="Sync & Backup Data"
@@ -474,44 +528,7 @@ export function SyncStatusHeader({
 
         {activeTab === 'cloud' ? (
           /* ================= TAB 0: SUPABASE CLOUD SYNC ================= */
-          editingSbConfig ? (
-            <View>
-              <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Supabase Project URL
-              </Text>
-              <TextInput
-                placeholderTextColor={colors.placeholder}
-                value={sbUrl}
-                onChangeText={setSbUrl}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="https://xxxx.supabase.co"
-                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-xs text-zinc-900 dark:text-[#F4F4F5] mb-3"
-              />
-
-              <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Supabase Anon Key
-              </Text>
-              <TextInput
-                placeholderTextColor={colors.placeholder}
-                value={sbAnonKey}
-                onChangeText={setSbAnonKey}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="eyJhbGciOi..."
-                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-xs text-zinc-900 dark:text-[#F4F4F5] mb-3"
-              />
-
-              <Pressable
-                onPress={handleSaveSbConfig}
-                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-              >
-                <Text className="text-[13px] font-semibold text-white dark:text-[#0A0A0B]">
-                  Simpan
-                </Text>
-              </Pressable>
-            </View>
-          ) : isCloudConnected ? (
+          isCloudConnected ? (
             <View>
               <View className="rounded-xl bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] px-3.5 py-3 mb-4">
                 <View className="flex-row items-center justify-between gap-2">
@@ -662,15 +679,6 @@ export function SyncStatusHeader({
                   )}
                 </Pressable>
               </View>
-
-              <Pressable
-                onPress={() => setEditingSbConfig(true)}
-                className="py-1 items-center"
-              >
-                <Text className="text-[11px] text-zinc-400 dark:text-zinc-500">
-                  Ubah Tetapan Supabase
-                </Text>
-              </Pressable>
             </View>
           )
         ) : (
@@ -757,6 +765,7 @@ export function SyncStatusHeader({
           </View>
         )}
       </FormModal>
+      ) : null}
     </>
   );
 }

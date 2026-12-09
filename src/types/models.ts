@@ -59,6 +59,12 @@ export interface TaskCompletion {
   isSynced: boolean;
 }
 
+export interface SubscriptionCyclePayment {
+  paidAt: string;
+  receiptUri: string | null;
+  receiptName: string | null;
+}
+
 export interface Subscription {
   id: string;
   userId: string;
@@ -77,6 +83,8 @@ export interface Subscription {
   alertDaysBefore: number[];
   paymentMethod: string | null;
   status: SubscriptionStatus;
+  /** Map of billing cycle key (e.g. "2026-12") -> payment + receipt record */
+  paidCycles?: Record<string, SubscriptionCyclePayment>;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -136,6 +144,9 @@ export interface DebtHistoryEntry {
   delta: number;
   /** Optional note/reason for the update */
   note?: string | null;
+  /** Optional receipt/proof attached to this specific update */
+  receiptUri?: string | null;
+  receiptName?: string | null;
 }
 
 export interface Debt {

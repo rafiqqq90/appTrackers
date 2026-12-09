@@ -88,6 +88,9 @@ export const debtRepository = {
 
       const existingHistory = Array.isArray(d.history) ? d.history : [];
       const newEntries: DebtHistoryEntry[] = [];
+      const entryReceiptUri = input.historyReceiptUri ?? null;
+      const entryReceiptName = input.historyReceiptName ?? null;
+      const entryNote = input.historyNote?.trim() || null;
 
       const amountDelta = Number((input.amount - d.amount).toFixed(2));
       if (Math.abs(amountDelta) > 0.0001) {
@@ -98,6 +101,9 @@ export const debtRepository = {
           previousValue: d.amount,
           newValue: input.amount,
           delta: amountDelta,
+          note: entryNote,
+          receiptUri: entryReceiptUri,
+          receiptName: entryReceiptName,
         });
       }
 
@@ -111,6 +117,23 @@ export const debtRepository = {
           previousValue: prevPaid,
           newValue: paidAmount,
           delta: paidDelta,
+          note: entryNote,
+          receiptUri: entryReceiptUri,
+          receiptName: entryReceiptName,
+        });
+      }
+
+      if (newEntries.length === 0 && entryReceiptUri) {
+        newEntries.push({
+          id: generateId(),
+          createdAt: now,
+          field: 'payment',
+          previousValue: prevPaid,
+          newValue: paidAmount,
+          delta: 0,
+          note: entryNote,
+          receiptUri: entryReceiptUri,
+          receiptName: entryReceiptName,
         });
       }
 
@@ -136,18 +159,32 @@ export const debtRepository = {
     writeList(all);
   },
 
-  updateHistory(id: string, history: DebtHistoryEntry[]): void {
+  updateHistory(
+    id: string,
+    history: DebtHistoryEntry[],
+    syncValues?: { amount?: number; paidAmount?: number }
+  ): void {
     const now = nowIsoUtc();
-    const all = readList().map((d) =>
-      d.id === id
-        ? {
-            ...d,
-            history,
-            updatedAt: now,
-            isSynced: false,
-          }
-        : d
-    );
+    const all = readList().map((d) => {
+      if (d.id !== id) return d;
+      const nextAmount =
+        syncValues?.amount !== undefined ? syncValues.amount : d.amount;
+      const rawPaid =
+        syncValues?.paidAmount !== undefined
+          ? Math.max(0, syncValues.paidAmount)
+          : d.paidAmount;
+      const nextPaid = Math.min(nextAmount, rawPaid);
+      const nextSettled = nextAmount > 0 && nextPaid >= nextAmount;
+      return {
+        ...d,
+        amount: nextAmount,
+        paidAmount: nextPaid,
+        isSettled: nextSettled,
+        history,
+        updatedAt: now,
+        isSynced: false,
+      };
+    });
     writeList(all);
   },
 

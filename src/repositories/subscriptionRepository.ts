@@ -4,6 +4,7 @@ import { subscriptions } from '../db/schema';
 import type {
   BillingCycle,
   Subscription,
+  SubscriptionCyclePayment,
   SubscriptionStatus,
 } from '../types/models';
 import { generateId, nowIsoUtc } from '../utils/id';
@@ -32,6 +33,16 @@ function mapSubscriptionRow(
   const resolvedSeriesId =
     row.series_id && row.series_id.trim() ? row.series_id.trim() : row.id;
 
+  let paidCycles: Record<string, SubscriptionCyclePayment> = {};
+  try {
+    const parsed = JSON.parse(row.paid_cycles || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      paidCycles = parsed;
+    }
+  } catch {
+    paidCycles = {};
+  }
+
   return {
     id: row.id,
     userId: row.user_id,
@@ -46,6 +57,7 @@ function mapSubscriptionRow(
     alertDaysBefore,
     paymentMethod: row.payment_method,
     status: row.status as SubscriptionStatus,
+    paidCycles,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deletedAt: row.deleted_at,
@@ -66,6 +78,7 @@ export interface CreateSubscriptionInput {
   alertDaysBefore?: number[];
   paymentMethod?: string | null;
   status?: SubscriptionStatus;
+  paidCycles?: Record<string, SubscriptionCyclePayment>;
 }
 
 export interface UpdateSubscriptionInput {
@@ -80,6 +93,7 @@ export interface UpdateSubscriptionInput {
   alertDaysBefore?: number[];
   paymentMethod?: string | null;
   status?: SubscriptionStatus;
+  paidCycles?: Record<string, SubscriptionCyclePayment>;
 }
 
 export const subscriptionRepository = {
@@ -121,6 +135,7 @@ export const subscriptionRepository = {
         alert_days_before: JSON.stringify(alertDays),
         payment_method: input.paymentMethod?.trim() || null,
         status,
+        paid_cycles: JSON.stringify(input.paidCycles ?? {}),
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -169,6 +184,9 @@ export const subscriptionRepository = {
         alert_days_before: JSON.stringify(input.alertDaysBefore ?? [7, 3, 1]),
         payment_method: input.paymentMethod?.trim() || null,
         status: input.status ?? 'active',
+        ...(input.paidCycles !== undefined
+          ? { paid_cycles: JSON.stringify(input.paidCycles) }
+          : {}),
         updated_at: now,
         is_synced: 0,
       })

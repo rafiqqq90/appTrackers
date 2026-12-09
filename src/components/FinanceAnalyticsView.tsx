@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Line, Rect, Text as SvgText } from 'react-native-svg';
-import { ChevronLeft, ChevronRight, PieChart } from 'lucide-react-native';
+import { PieChart } from 'lucide-react-native';
+import { MonthYearSelector } from './MonthYearSelector';
 import type { Debt, Expense, Income, Subscription } from '../types/models';
 import {
   formatCurrency,
@@ -77,22 +78,9 @@ export function FinanceAnalyticsView({
   const [viewMonth, setViewMonth] = useState(now.getMonth()); // 0..11
   const [donutScope, setDonutScope] = useState<DonutScope>('combined');
 
-  const goPrevMonth = () => {
-    if (viewMonth === 0) {
-      setViewMonth(11);
-      setViewYear((y) => y - 1);
-    } else {
-      setViewMonth((m) => m - 1);
-    }
-  };
-
-  const goNextMonth = () => {
-    if (viewMonth === 11) {
-      setViewMonth(0);
-      setViewYear((y) => y + 1);
-    } else {
-      setViewMonth((m) => m + 1);
-    }
+  const handleChangeMonthYear = (nextYear: number, nextMonth: number) => {
+    setViewYear(nextYear);
+    setViewMonth(nextMonth);
   };
 
   const selectedPrefix = toYearMonthPrefix(viewYear, viewMonth);
@@ -260,40 +248,21 @@ export function FinanceAnalyticsView({
   return (
     <View className="gap-3.5">
       {/* 1. Month Selector Bar */}
-      <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-3 py-2 flex-row items-center justify-between">
-        <Pressable
-          onPress={goPrevMonth}
-          className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A32] items-center justify-center"
-        >
-          <ChevronLeft size={16} color={colors.iconStrong} />
-        </Pressable>
-
-        <View className="items-center">
-          <Text className="text-[13.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-            {MONTH_FULL_NAMES[viewMonth]} {viewYear}
-          </Text>
-          <Text className="text-[10.5px] text-zinc-500 dark:text-zinc-500">
-            Ringkasan Aliran Tunai
-          </Text>
-        </View>
-
-        <Pressable
-          onPress={goNextMonth}
-          className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A32] items-center justify-center"
-        >
-          <ChevronRight size={16} color={colors.iconStrong} />
-        </Pressable>
-      </View>
+      <MonthYearSelector
+        year={viewYear}
+        month={viewMonth}
+        onChange={handleChangeMonthYear}
+      />
 
       {/* 2. Net Cashflow KPI Card */}
       <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl p-4">
         <View className="flex-row items-baseline justify-between">
-          <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+          <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
             Baki Bersih ({MONTH_SHORT_NAMES[viewMonth]})
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className="text-[11px] text-zinc-400 dark:text-zinc-500"
+            className="text-[13px] text-zinc-400 dark:text-zinc-500"
           >
             {monthIncomeTotal > 0
               ? `${outflowRatio}% daripada pendapatan`
@@ -303,7 +272,7 @@ export function FinanceAnalyticsView({
 
         <Text
           style={{ fontVariant: ['tabular-nums'] }}
-          className={`text-xl md:text-2xl lg:text-[26px] font-bold mt-1 ${
+          className={`text-[22px] md:text-[26px] lg:text-[28px] font-bold mt-1 ${
             netBalance >= 0
               ? 'text-emerald-600 dark:text-emerald-400'
               : 'text-red-600 dark:text-red-400'
@@ -325,24 +294,24 @@ export function FinanceAnalyticsView({
         {/* 2-Column Sub-Breakdown: Pendapatan & Perbelanjaan (Komitmen + Perbelanjaan) */}
         <View className="flex-row mt-3.5 pt-3 border-t border-black/5 dark:border-white/5 gap-2">
           <View className="flex-1">
-            <Text className="text-[10.5px] text-zinc-500 dark:text-zinc-400">
+            <Text className="text-[12.5px] text-zinc-500 dark:text-zinc-400">
               Pendapatan
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
-              className="text-[12.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+              className="text-[14.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
             >
               {formatCurrency(monthIncomeTotal)}
             </Text>
           </View>
 
           <View className="flex-1 items-end">
-            <Text className="text-[10.5px] text-zinc-500 dark:text-zinc-400">
+            <Text className="text-[12.5px] text-zinc-500 dark:text-zinc-400">
               Pengeluaran
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
-              className="text-[12.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+              className="text-[14.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
             >
               {formatCurrency(totalOutflow)}
             </Text>
@@ -353,7 +322,7 @@ export function FinanceAnalyticsView({
       {/* 3. Donut Chart Card: Pecahan Komitmen & Perbelanjaan */}
       <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl p-4">
         <View className="flex-row items-center justify-between gap-2 mb-3">
-          <Text className="text-[13.5px] md:text-[14.5px] lg:text-[15px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+          <Text className="text-[15.5px] md:text-[16.5px] lg:text-[17px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
             Carta Pecahan Belanja
           </Text>
 
@@ -366,7 +335,7 @@ export function FinanceAnalyticsView({
               }`}
             >
               <Text
-                className={`text-[10.5px] font-medium ${
+                className={`text-[12.5px] font-medium ${
                   donutScope === 'combined'
                     ? 'text-zinc-900 dark:text-[#F4F4F5]'
                     : 'text-zinc-500 dark:text-zinc-400'
@@ -383,7 +352,7 @@ export function FinanceAnalyticsView({
               }`}
             >
               <Text
-                className={`text-[10.5px] font-medium ${
+                className={`text-[12.5px] font-medium ${
                   donutScope === 'expenses_only'
                     ? 'text-zinc-900 dark:text-[#F4F4F5]'
                     : 'text-zinc-500 dark:text-zinc-400'
@@ -398,7 +367,7 @@ export function FinanceAnalyticsView({
         {breakdownSegments.total <= 0 ? (
           <View className="py-6 items-center">
             <PieChart size={22} color={colors.icon} />
-            <Text className="text-xs text-zinc-500 dark:text-zinc-400 mt-2 text-center">
+            <Text className="text-[14px] text-zinc-500 dark:text-zinc-400 mt-2 text-center">
               Belum ada pengeluaran
             </Text>
           </View>
@@ -445,12 +414,12 @@ export function FinanceAnalyticsView({
 
                 {/* Center Total Label */}
                 <View className="absolute items-center justify-center px-2">
-                  <Text className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                  <Text className="text-[12px] text-zinc-500 dark:text-zinc-400">
                     Jumlah
                   </Text>
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
-                    className="text-xs font-bold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+                    className="text-[14px] font-bold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
                   >
                     {formatCurrency(breakdownSegments.total)}
                   </Text>
@@ -470,7 +439,7 @@ export function FinanceAnalyticsView({
                       />
                       <Text
                         numberOfLines={1}
-                        className="text-xs font-medium text-zinc-800 dark:text-zinc-200 flex-1"
+                        className="text-[14px] font-medium text-zinc-800 dark:text-zinc-200 flex-1"
                       >
                         {seg.label}
                       </Text>
@@ -479,13 +448,13 @@ export function FinanceAnalyticsView({
                     <View className="flex-row items-center gap-2 shrink-0">
                       <Text
                         style={{ fontVariant: ['tabular-nums'] }}
-                        className="text-[11px] text-zinc-400 dark:text-zinc-500"
+                        className="text-[13px] text-zinc-400 dark:text-zinc-500"
                       >
                         {seg.percentage.toFixed(1)}%
                       </Text>
                       <Text
                         style={{ fontVariant: ['tabular-nums'] }}
-                        className="text-xs font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                        className="text-[14px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                       >
                         {formatCurrency(seg.amount)}
                       </Text>
@@ -511,20 +480,20 @@ export function FinanceAnalyticsView({
       {/* 4. 6-Month Bar Chart Card: Pendapatan vs Komitmen + Perbelanjaan */}
       <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl p-4">
         <View className="flex-row items-center justify-between mb-2">
-          <Text className="text-[13.5px] md:text-[14.5px] lg:text-[15px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+          <Text className="text-[15.5px] md:text-[16.5px] lg:text-[17px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
             Trend 6 Bulan
           </Text>
 
           <View className="flex-row items-center gap-3">
             <View className="flex-row items-center gap-1.5">
               <View className="w-2 h-2 rounded-sm bg-emerald-500" />
-              <Text className="text-[10.5px] text-zinc-500 dark:text-zinc-400">
+              <Text className="text-[12.5px] text-zinc-500 dark:text-zinc-400">
                 Pendapatan
               </Text>
             </View>
             <View className="flex-row items-center gap-1.5">
               <View className="w-2 h-2 rounded-sm bg-[#6366F1]" />
-              <Text className="text-[10.5px] text-zinc-500 dark:text-zinc-400">
+              <Text className="text-[12.5px] text-zinc-500 dark:text-zinc-400">
                 Pengeluaran
               </Text>
             </View>
@@ -610,12 +579,12 @@ export function FinanceAnalyticsView({
       {/* 5. Ringkasan Kedudukan Hutang Semasa */}
       <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl flex-row overflow-hidden">
         <View className="flex-1 px-4 py-3.5">
-          <Text className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+          <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
             Memberi Hutang (Belum Dikutip)
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className="text-[15px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1"
+            className="text-[17px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1"
           >
             {formatCurrency(debtSummary.givenRemaining)}
           </Text>
@@ -624,12 +593,12 @@ export function FinanceAnalyticsView({
         <View className="w-[1px] bg-black/5 dark:bg-white/5" />
 
         <View className="flex-1 px-4 py-3.5">
-          <Text className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+          <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
             Berhutang (Perlu Dibayar)
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className={`text-[15px] font-semibold mt-1 ${
+            className={`text-[17px] font-semibold mt-1 ${
               debtSummary.takenRemaining > 0
                 ? 'text-amber-600 dark:text-amber-400'
                 : 'text-zinc-900 dark:text-[#F4F4F5]'

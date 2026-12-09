@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Platform,
-  Vibration,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollView,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { useAppStore } from '../store/useAppStore';
 
 const WEB_PULL_THRESHOLD = 65;
@@ -17,13 +17,14 @@ function triggerOverscrollHaptic() {
   try {
     if (Platform.OS === 'web') {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(15);
+        navigator.vibrate(8);
       }
     } else {
-      Vibration.vibrate(15);
+      // Crisp single Taptic Engine micro-tick (like Threads / iOS native pull-to-refresh)
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
   } catch {
-    // ignore if device does not support vibration
+    // ignore if device does not support haptics
   }
 }
 
@@ -149,12 +150,10 @@ export function useScreenRefresh(routeName: string) {
               const progress = delta / WEB_PULL_THRESHOLD;
               setPullProgress(progress);
 
-              // Fire subtle haptic vibration once when crossing overscroll threshold
+              // Fire single crisp haptic tick ONCE per pull when crossing overscroll threshold
               if (delta >= WEB_PULL_THRESHOLD && !thresholdHapticFiredRef.current) {
                 thresholdHapticFiredRef.current = true;
                 triggerOverscrollHaptic();
-              } else if (delta < WEB_PULL_THRESHOLD - 10 && thresholdHapticFiredRef.current) {
-                thresholdHapticFiredRef.current = false;
               }
 
               // Smooth rubber-band resistance like iOS / Threads

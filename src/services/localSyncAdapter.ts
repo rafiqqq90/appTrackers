@@ -141,6 +141,14 @@ export const localSyncAdapter = {
           alertDaysBefore: safeJsonArray<number>(r.alert_days_before, [7, 3, 1]),
           paymentMethod: r.payment_method ?? null,
           status: r.status as Subscription['status'],
+          paidCycles: (() => {
+            try {
+              const p = JSON.parse(r.paid_cycles || '{}');
+              return p && typeof p === 'object' && !Array.isArray(p) ? p : {};
+            } catch {
+              return {};
+            }
+          })(),
           createdAt: r.created_at,
           updatedAt: r.updated_at,
           deletedAt: r.deleted_at ?? null,
@@ -342,6 +350,9 @@ export const localSyncAdapter = {
           alert_days_before: JSON.stringify(Array.isArray(row.alert_days_before) ? row.alert_days_before : [7, 3, 1]),
           payment_method: row.payment_method ?? null,
           status: row.status ?? 'active',
+          paid_cycles: JSON.stringify(
+            row.paid_cycles && typeof row.paid_cycles === 'object' ? row.paid_cycles : {}
+          ),
           created_at: row.created_at || remoteUpdated,
           updated_at: remoteUpdated,
           deleted_at: row.deleted_at ?? null,

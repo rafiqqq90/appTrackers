@@ -26,7 +26,8 @@ import { useThemeColors } from '../theme/useTheme';
 
 export function DiaryScreen() {
   const { isDark, colors } = useThemeColors();
-  const { fabIcon, fabBottom, iconSm } = useResponsive();
+  const { isPhone, isDesktop, fabIcon, fabBottom, iconSm } = useResponsive();
+  const [query, setQuery] = useState('');
   const {
     scrollViewRef,
     isRefreshing,
@@ -36,19 +37,29 @@ export function DiaryScreen() {
     onScroll,
     webPullHandlers,
   } = useScreenRefresh('Diari');
+  const [gridContainerWidth, setGridContainerWidth] = useState(0);
+  const diaryCols = isDesktop ? 4 : isPhone ? 1 : 2;
+  const diaryCardWidth =
+    diaryCols > 1 && gridContainerWidth > 0
+      ? Math.floor((gridContainerWidth - 12 * (diaryCols - 1)) / diaryCols)
+      : undefined;
+  const diaryCardStyle: any =
+    diaryCols > 1
+      ? diaryCardWidth
+        ? { width: diaryCardWidth }
+        : { width: diaryCols === 4 ? '24%' : '48.5%' }
+      : undefined;
   const diaryEntries = useAppStore((s) => s.diaryEntries);
   const addDiaryEntry = useAppStore((s) => s.addDiaryEntry);
   const updateDiaryEntry = useAppStore((s) => s.updateDiaryEntry);
   const deleteDiaryEntry = useAppStore((s) => s.deleteDiaryEntry);
 
-  const [query, setQuery] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [entryDate, setEntryDate] = useState(getLocalDateString());
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [tagsText, setTagsText] = useState('');
 
   const filteredEntries = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -56,8 +67,7 @@ export function DiaryScreen() {
     return diaryEntries.filter(
       (entry) =>
         entry.title.toLowerCase().includes(q) ||
-        entry.content.toLowerCase().includes(q) ||
-        entry.tags.some((t) => t.toLowerCase().includes(q))
+        entry.content.toLowerCase().includes(q)
     );
   }, [diaryEntries, query]);
 
@@ -84,7 +94,6 @@ export function DiaryScreen() {
     setEntryDate(getLocalDateString());
     setTitle('');
     setContent('');
-    setTagsText('');
     setModalVisible(true);
   };
 
@@ -93,23 +102,18 @@ export function DiaryScreen() {
     setEntryDate(entry.entryDate);
     setTitle(entry.title);
     setContent(entry.content);
-    setTagsText(entry.tags.join(', '));
     setModalVisible(true);
   };
 
   const handleSave = () => {
     if (!title.trim() && !content.trim()) return;
-    const tags = tagsText
-      .split(',')
-      .map((t) => t.trim().replace(/^#/, ''))
-      .filter(Boolean);
 
     const payload = {
       entryDate: entryDate || getLocalDateString(),
       title: title.trim() || 'Catatan Harian',
       content: content.trim(),
       mood: null,
-      tags,
+      tags: [],
     };
 
     if (editingId) {
@@ -121,7 +125,6 @@ export function DiaryScreen() {
     setEditingId(null);
     setTitle('');
     setContent('');
-    setTagsText('');
     setEntryDate(getLocalDateString());
     setModalVisible(false);
   };
@@ -135,15 +138,15 @@ export function DiaryScreen() {
         subtitle={`${diaryEntries.length} catatan`}
       />
 
-      <View className="px-4 md:px-6 pt-3 pb-1 w-full">
-        <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-3.5 h-10 md:h-11">
+      <View className="px-4 md:px-6 pt-1.5 md:pt-2.5 pb-1.5 w-full">
+        <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-4 py-3 md:py-3.5 min-h-[46px] md:min-h-[50px] gap-2.5">
           <Search size={iconSm} color={colors.icon} strokeWidth={1.8} />
           <TextInput
             placeholderTextColor={colors.placeholder}
             value={query}
             onChangeText={setQuery}
-            placeholder="Cari kata kunci atau #tag (luar talian)..."
-            className="flex-1 ml-2 text-[13px] text-zinc-900 dark:text-[#F4F4F5]"
+            placeholder="Carian"
+            className="flex-1 text-[15px] text-zinc-900 dark:text-[#F4F4F5] py-0"
           />
           {query ? (
             <Pressable onPress={() => setQuery('')} hitSlop={8}>
@@ -181,20 +184,29 @@ export function DiaryScreen() {
       >
         {filteredEntries.length === 0 ? (
           <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center mt-2">
-            <Text className="text-[14px] md:text-[15px] lg:text-[15.5px] font-medium text-zinc-800 dark:text-zinc-200">
+            <Text className="text-[16px] md:text-[17px] lg:text-[17.5px] font-medium text-zinc-800 dark:text-zinc-200">
               {query ? 'Tiada catatan sepadan' : 'Belum ada catatan diari'}
             </Text>
-            <Text className="text-xs text-zinc-500 dark:text-zinc-500 mt-1 text-center">
+            <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
               Tekan + untuk tambah catatan.
             </Text>
           </View>
         ) : (
-          <View className="gap-3">
+          <View
+            onLayout={(e) => {
+              const w = e.nativeEvent.layout.width;
+              if (w > 0 && Math.abs(w - gridContainerWidth) > 1) {
+                setGridContainerWidth(w);
+              }
+            }}
+            className={diaryCols > 1 ? 'flex-row flex-wrap gap-3' : 'gap-3'}
+          >
             {groupedEntriesByDate.map((group) => {
               const isToday = group.dateIso === getLocalDateString();
               return (
                 <View
                   key={group.dateIso}
+                  style={diaryCardStyle}
                   className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden"
                 >
                   {/* Date Card Header */}
@@ -202,13 +214,13 @@ export function DiaryScreen() {
                     <View className="flex-row items-center gap-2">
                       <Text
                         style={{ fontVariant: ['tabular-nums'] }}
-                        className="text-xs font-semibold text-zinc-800 dark:text-zinc-200"
+                        className="text-[14px] font-semibold text-zinc-800 dark:text-zinc-200"
                       >
                         {formatDisplayDate(group.dateIso)}
                       </Text>
                       {isToday ? (
                         <View className="px-1.5 py-0.5 rounded bg-zinc-900 dark:bg-[#F4F4F5]">
-                          <Text className="text-[10px] font-medium text-white dark:text-[#0A0A0B]">
+                          <Text className="text-[12px] font-medium text-white dark:text-[#0A0A0B]">
                             Hari Ini
                           </Text>
                         </View>
@@ -217,7 +229,7 @@ export function DiaryScreen() {
 
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
-                      className="text-[11px] text-zinc-400 dark:text-zinc-500"
+                      className="text-[13px] text-zinc-400 dark:text-zinc-500"
                     >
                       {group.items.length} catatan
                     </Text>
@@ -236,7 +248,7 @@ export function DiaryScreen() {
                     >
                       <Text
                         numberOfLines={1}
-                        className="text-[14px] md:text-[15px] lg:text-[15.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
+                        className="text-[16px] md:text-[17px] lg:text-[17.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                       >
                         {entry.title}
                       </Text>
@@ -244,25 +256,10 @@ export function DiaryScreen() {
                       {entry.content ? (
                         <Text
                           numberOfLines={3}
-                          className="text-[12.5px] text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed"
+                          className="text-[14.5px] text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed"
                         >
                           {entry.content}
                         </Text>
-                      ) : null}
-
-                      {entry.tags.length > 0 ? (
-                        <View className="flex-row flex-wrap gap-1.5 mt-2.5">
-                          {entry.tags.map((tag) => (
-                            <View
-                              key={tag}
-                              className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]"
-                            >
-                              <Text className="text-[10.5px] text-zinc-500 dark:text-zinc-400">
-                                #{tag}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
                       ) : null}
                     </Pressable>
                   ))}
@@ -290,29 +287,28 @@ export function DiaryScreen() {
         onDelete={editingId ? () => setConfirmDeleteVisible(true) : undefined}
         deleteLabel="Padam Catatan"
       >
-            <View className="flex-row gap-3 mb-3">
-              <View className="flex-1">
-                <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                  Tajuk
-                </Text>
-                <TextInput
-                  placeholderTextColor={colors.placeholder}
-                  value={title}
-                  onChangeText={setTitle}
-                  placeholder="Ringkasan hari ini..."
-                  className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13.5px] text-zinc-900 dark:text-[#F4F4F5]"
-                />
-              </View>
-              <View className="w-36">
-                <DatePickerField
-                  label="Tarikh"
-                  value={entryDate}
-                  onChange={setEntryDate}
-                />
-              </View>
+            <View className="mb-3">
+              <DatePickerField
+                label="Tarikh"
+                value={entryDate}
+                onChange={setEntryDate}
+              />
             </View>
 
-            <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+            <View className="mb-3">
+              <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                Tajuk
+              </Text>
+              <TextInput
+                placeholderTextColor={colors.placeholder}
+                value={title}
+                onChangeText={setTitle}
+                placeholder="Ringkasan hari ini..."
+                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5]"
+              />
+            </View>
+
+            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
               Isi Catatan
             </Text>
             <TextInput
@@ -323,25 +319,14 @@ export function DiaryScreen() {
               numberOfLines={4}
               textAlignVertical="top"
               placeholder="Tulis aktiviti, pencapaian atau refleksi anda..."
-              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3 min-h-[96px]"
-            />
-
-            <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-              Tag (pisah dengan koma)
-            </Text>
-            <TextInput
-              placeholderTextColor={colors.placeholder}
-              value={tagsText}
-              onChangeText={setTagsText}
-              placeholder="kerja, rumah, kesihatan"
-              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[13.5px] text-zinc-900 dark:text-[#F4F4F5] mb-5"
+              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-5 min-h-[112px]"
             />
 
             <Pressable
               onPress={handleSave}
               className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
             >
-              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[13.5px]">
+              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
                 Simpan
               </Text>
             </Pressable>

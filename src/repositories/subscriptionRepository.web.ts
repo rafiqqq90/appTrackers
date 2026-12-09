@@ -33,6 +33,10 @@ function normalizeSub(raw: any): Subscription {
     startDate,
     endDate,
     nextBillingDate: startDate,
+    paidCycles:
+      raw.paidCycles && typeof raw.paidCycles === 'object' && !Array.isArray(raw.paidCycles)
+        ? raw.paidCycles
+        : {},
   };
 }
 
@@ -89,6 +93,7 @@ export const subscriptionRepository = {
       alertDaysBefore: input.alertDaysBefore ?? [7, 3, 1],
       paymentMethod: input.paymentMethod?.trim() || null,
       status,
+      paidCycles: input.paidCycles ?? {},
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -125,6 +130,8 @@ export const subscriptionRepository = {
             alertDaysBefore: input.alertDaysBefore ?? s.alertDaysBefore,
             paymentMethod: input.paymentMethod?.trim() || null,
             status: input.status ?? s.status,
+            paidCycles:
+              input.paidCycles !== undefined ? input.paidCycles : s.paidCycles ?? {},
             updatedAt: now,
             isSynced: false,
           }

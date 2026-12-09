@@ -6,6 +6,11 @@ import { syncMetadataRepository } from '../repositories/syncMetadataRepository';
 const META_URL_KEY = 'supabase_url';
 const META_ANON_KEY = 'supabase_anon_key';
 
+// Public Supabase URL & Publishable key (safe to bundle in client builds; protected by RLS)
+const DEFAULT_SUPABASE_URL = 'https://yuljenmxyvdmgxrycrlv.supabase.co';
+const DEFAULT_SUPABASE_PUBLISHABLE_KEY =
+  'sb_publishable_ETC_3-0adRD4jppUJ9phQA_WDBuyA8r';
+
 let cachedClient: SupabaseClient | null = null;
 let cachedKey = '';
 
@@ -28,8 +33,14 @@ export function getSupabaseConfig(): SupabaseConfig {
   const savedUrl = normalizeSupabaseUrl(syncMetadataRepository.get(META_URL_KEY) ?? '');
   const savedAnon = (syncMetadataRepository.get(META_ANON_KEY) ?? '').trim();
 
-  const url = savedUrl || (envUrl.includes('YOUR_PROJECT_ID') ? '' : envUrl);
-  const anonKey = savedAnon || (envAnon.includes('YOUR_SUPABASE_ANON_KEY') ? '' : envAnon);
+  const url =
+    savedUrl ||
+    (envUrl && !envUrl.includes('YOUR_PROJECT_ID') ? envUrl : DEFAULT_SUPABASE_URL);
+  const anonKey =
+    savedAnon ||
+    (envAnon && !envAnon.includes('YOUR_SUPABASE_ANON_KEY')
+      ? envAnon
+      : DEFAULT_SUPABASE_PUBLISHABLE_KEY);
 
   return { url, anonKey };
 }

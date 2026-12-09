@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
+import { FormModal } from './FormModal';
 import { formatDisplayDate } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
 import { useThemeColors } from '../theme/useTheme';
@@ -140,7 +141,7 @@ export function DatePickerField({
   return (
     <View>
       {label ? (
-        <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+        <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
           {label}
         </Text>
       ) : null}
@@ -159,7 +160,7 @@ export function DatePickerField({
           <Calendar size={compact ? 13 : 15} color={colors.icon} strokeWidth={1.8} />
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className={`${compact ? 'text-xs' : 'text-[13px]'} ${
+            className={`${compact ? 'text-[14px]' : 'text-[15px]'} ${
               hasValue
                 ? 'text-zinc-900 dark:text-[#F4F4F5]'
                 : 'text-zinc-400 dark:text-zinc-500'
@@ -180,34 +181,13 @@ export function DatePickerField({
         ) : null}
       </View>
 
-      <Modal
+      <FormModal
         visible={open}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setOpen(false)}
+        title="Pilih Tarikh"
+        onClose={() => setOpen(false)}
+        fullHeight={false}
+        scrollable={false}
       >
-        <Pressable
-          onPress={() => setOpen(false)}
-          className="flex-1 justify-center items-center bg-black/55 px-5"
-        >
-          <Pressable
-            onPress={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-white dark:bg-[#141416] border border-zinc-200 dark:border-[#242428] rounded-xl p-4 shadow-xl"
-          >
-            {/* Modal Header */}
-            <View className="flex-row items-center justify-between mb-3">
-              <View>
-                <Text className="text-[15px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                  Pilih Tarikh
-                </Text>
-                <Text className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
-                  Format: dd/mm/yyyy
-                </Text>
-              </View>
-              <Pressable onPress={() => setOpen(false)} className="p-1">
-                <X size={18} color={colors.icon} />
-              </Pressable>
-            </View>
 
             {/* Month Navigation */}
             <View className="flex-row items-center justify-between mb-3">
@@ -218,7 +198,7 @@ export function DatePickerField({
                 <ChevronLeft size={16} color={colors.iconStrong} />
               </Pressable>
 
-              <Text className="text-[13.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+              <Text className="text-[15.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
                 {MONTH_NAMES[viewMonth]} {viewYear}
               </Text>
 
@@ -234,7 +214,7 @@ export function DatePickerField({
             <View className="flex-row mb-1.5">
               {WEEKDAY_HEADERS.map((wd) => (
                 <View key={wd} className="flex-1 items-center">
-                  <Text className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                  <Text className="text-[13px] font-medium text-zinc-400 dark:text-zinc-500">
                     {wd}
                   </Text>
                 </View>
@@ -271,7 +251,7 @@ export function DatePickerField({
                         >
                           <Text
                             style={{ fontVariant: ['tabular-nums'] }}
-                            className={`text-[13px] ${
+                            className={`text-[15px] ${
                               isSelected
                                 ? 'text-white dark:text-[#0A0A0B] font-semibold'
                                 : isToday
@@ -297,7 +277,7 @@ export function DatePickerField({
               >
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-xs font-medium text-zinc-800 dark:text-zinc-200"
+                  className="text-[14px] font-medium text-zinc-800 dark:text-zinc-200"
                 >
                   Hari Ini ({formatDisplayDate(todayIso)})
                 </Text>
@@ -312,7 +292,7 @@ export function DatePickerField({
                     }}
                     className="px-2.5 py-1.5 rounded-lg bg-red-500/10"
                   >
-                    <Text className="text-xs font-medium text-red-600 dark:text-red-400">
+                    <Text className="text-[14px] font-medium text-red-600 dark:text-red-400">
                       {clearLabel ?? (compact ? 'Semua Tarikh' : 'Kosongkan')}
                     </Text>
                   </Pressable>
@@ -322,15 +302,13 @@ export function DatePickerField({
                   onPress={() => setOpen(false)}
                   className="px-2.5 py-1.5 rounded-lg"
                 >
-                  <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                     Tutup
                   </Text>
                 </Pressable>
               </View>
             </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </FormModal>
     </View>
   );
 }

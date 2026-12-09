@@ -114,7 +114,11 @@ interface AppStoreState {
 
   addDebt: (input: Omit<CreateDebtInput, 'userId'>) => void;
   updateDebt: (id: string, input: UpdateDebtInput) => void;
-  updateDebtHistory: (id: string, history: DebtHistoryEntry[]) => void;
+  updateDebtHistory: (
+    id: string,
+    history: DebtHistoryEntry[],
+    syncValues?: { amount?: number; paidAmount?: number }
+  ) => void;
   toggleDebtSettled: (id: string) => void;
   deleteDebt: (id: string) => void;
 
@@ -546,8 +550,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     if (get().isOnline) void get().triggerSync();
   },
 
-  updateDebtHistory: (id, history) => {
-    debtRepository.updateHistory(id, history);
+  updateDebtHistory: (id, history, syncValues) => {
+    debtRepository.updateHistory(id, history, syncValues);
     get().refreshAll();
     if (get().isOnline) void get().triggerSync();
   },

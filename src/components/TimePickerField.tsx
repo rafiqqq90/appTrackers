@@ -114,10 +114,10 @@ function WheelColumn({
                 style={{ fontVariant: ['tabular-nums'] }}
                 className={`${
                   isSelected
-                    ? 'text-[22px] font-bold text-zinc-900 dark:text-[#F4F4F5]'
+                    ? 'text-[24px] font-bold text-zinc-900 dark:text-[#F4F4F5]'
                     : isNear
-                    ? 'text-[16px] font-medium text-zinc-400 dark:text-zinc-500'
-                    : 'text-[13px] text-zinc-300 dark:text-zinc-700'
+                    ? 'text-[18px] font-medium text-zinc-400 dark:text-zinc-500'
+                    : 'text-[15px] text-zinc-300 dark:text-zinc-700'
                 }`}
               >
                 {String(item).padStart(2, '0')}
@@ -192,7 +192,7 @@ export function TimePickerField({
   return (
     <View>
       {label ? (
-        <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+        <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
           {label}
         </Text>
       ) : null}
@@ -205,7 +205,7 @@ export function TimePickerField({
           <Clock size={15} color={colors.icon} strokeWidth={1.8} />
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className={`text-[13px] ${
+            className={`text-[15px] ${
               hasValue
                 ? 'text-zinc-900 dark:text-[#F4F4F5]'
                 : 'text-zinc-400 dark:text-zinc-500'
@@ -247,10 +247,10 @@ export function TimePickerField({
             {/* Header */}
             <View className="flex-row items-center justify-between mb-3">
               <View>
-                <Text className="text-[15px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+                <Text className="text-[17px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
                   {label ? `Pilih ${label}` : 'Pilih Masa'}
                 </Text>
-                <Text className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
+                <Text className="text-[13px] text-zinc-400 dark:text-zinc-500 mt-0.5">
                   Pilih jam &amp; minit
                 </Text>
               </View>
@@ -259,7 +259,7 @@ export function TimePickerField({
                 onPress={handleNow}
                 className="px-2.5 py-1.5 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A30]"
               >
-                <Text className="text-xs font-medium text-zinc-700 dark:text-zinc-200">
+                <Text className="text-[14px] font-medium text-zinc-700 dark:text-zinc-200">
                   Sekarang
                 </Text>
               </Pressable>
@@ -267,11 +267,11 @@ export function TimePickerField({
 
             {/* Column Labels */}
             <View className="flex-row items-center mb-1 px-4">
-              <Text className="flex-1 text-center text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+              <Text className="flex-1 text-center text-[13px] font-medium text-zinc-400 dark:text-zinc-500">
                 Jam
               </Text>
               <View className="w-6" />
-              <Text className="flex-1 text-center text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+              <Text className="flex-1 text-center text-[13px] font-medium text-zinc-400 dark:text-zinc-500">
                 Minit
               </Text>
             </View>
@@ -299,7 +299,7 @@ export function TimePickerField({
               />
 
               <View className="w-6 items-center justify-center">
-                <Text className="text-xl font-bold text-zinc-900 dark:text-[#F4F4F5]">
+                <Text className="text-[22px] font-bold text-zinc-900 dark:text-[#F4F4F5]">
                   :
                 </Text>
               </View>
@@ -322,7 +322,7 @@ export function TimePickerField({
                   }}
                   className="px-3.5 py-3 rounded-xl bg-red-500/10 border border-red-500/20 items-center justify-center"
                 >
-                  <Text className="text-xs font-semibold text-red-600 dark:text-red-400">
+                  <Text className="text-[14px] font-semibold text-red-600 dark:text-red-400">
                     {clearLabel}
                   </Text>
                 </Pressable>
@@ -331,7 +331,7 @@ export function TimePickerField({
                   onPress={() => setOpen(false)}
                   className="px-4 py-3 rounded-xl bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center"
                 >
-                  <Text className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                  <Text className="text-[14px] font-semibold text-zinc-600 dark:text-zinc-300">
                     Batal
                   </Text>
                 </Pressable>
@@ -343,7 +343,7 @@ export function TimePickerField({
               >
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[13.5px] font-semibold text-white dark:text-[#0A0A0B]"
+                  className="text-[15.5px] font-semibold text-white dark:text-[#0A0A0B]"
                 >
                   Pilih {formatTime(draftHour, draftMinute)}
                 </Text>

@@ -89,6 +89,10 @@ function mapRemoteRowToModel(table: SyncTableKey, row: any): any {
         alertDaysBefore: Array.isArray(row.alert_days_before) ? row.alert_days_before : [7, 3, 1],
         paymentMethod: row.payment_method ?? null,
         status: row.status ?? 'active',
+        paidCycles:
+          row.paid_cycles && typeof row.paid_cycles === 'object' && !Array.isArray(row.paid_cycles)
+            ? row.paid_cycles
+            : {},
         createdAt,
         updatedAt,
         deletedAt: row.deleted_at ?? null,

@@ -71,6 +71,7 @@ export const subscriptions = sqliteTable('subscriptions', {
   alert_days_before: text('alert_days_before').notNull().default('[7,3,1]'),
   payment_method: text('payment_method'),
   status: text('status').notNull().default('active'),
+  paid_cycles: text('paid_cycles').notNull().default('{}'),
   created_at: text('created_at').notNull(),
   updated_at: text('updated_at').notNull(),
   deleted_at: text('deleted_at'),

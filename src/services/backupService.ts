@@ -208,6 +208,9 @@ export const backupService = {
           ),
           payment_method: s.paymentMethod ?? null,
           status: s.status ?? 'active',
+          paid_cycles: JSON.stringify(
+            s.paidCycles && typeof s.paidCycles === 'object' ? s.paidCycles : {}
+          ),
           created_at: s.createdAt || now,
           updated_at: s.updatedAt || now,
           deleted_at: null,

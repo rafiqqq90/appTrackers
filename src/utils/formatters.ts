@@ -361,3 +361,43 @@ export function formatCurrency(amount: number, currency: string = 'MYR'): string
   const prefix = currency === 'MYR' ? 'RM' : currency;
   return `${prefix} ${amount.toFixed(2)}`;
 }
+
+
+/**
+ * Returns the canonical billing period key for tracking whether a subscription
+ * has been paid in its current billing cycle:
+ * - If the subscription has a start/billing date (e.g. 25hb), anchors directly
+ *   to the active due date (e.g. "2026-12-25"), so it resets right after 25hb
+ *   for the next 25hb cycle (monthly, yearly, quarterly, weekly).
+ * - If no start date is set ("Sentiasa ada"), falls back to calendar period.
+ */
+export function getSubscriptionCycleKey(
+  sub: Subscription,
+  referenceIso: string = getLocalDateString()
+): string {
+  const nextDueIso = getNextBillingDateForSub(sub, referenceIso);
+  if (nextDueIso) {
+    return nextDueIso;
+  }
+
+  const [yStr, mStr, dStr] = referenceIso.split('-');
+  const y = Number(yStr) || new Date().getFullYear();
+  const m = Number(mStr) || 1;
+  const d = Number(dStr) || 1;
+
+  if (sub.billingCycle === 'yearly') {
+    return `${y}`;
+  }
+  if (sub.billingCycle === 'quarterly') {
+    const q = Math.floor((m - 1) / 3) + 1;
+    return `${y}-Q${q}`;
+  }
+  if (sub.billingCycle === 'weekly') {
+    const date = new Date(y, m - 1, d);
+    const startOfYear = new Date(y, 0, 1);
+    const diffDays = Math.floor((date.getTime() - startOfYear.getTime()) / 86_400_000);
+    const week = Math.floor((diffDays + startOfYear.getDay()) / 7) + 1;
+    return `${y}-W${String(week).padStart(2, '0')}`;
+  }
+  return `${y}-${String(m).padStart(2, '0')}`;
+}

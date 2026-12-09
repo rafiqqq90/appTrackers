@@ -228,5 +228,11 @@ export function initializeDatabase(): void {
     // Column already exists
   }
 
+  try {
+    sqlite.execSync(`ALTER TABLE subscriptions ADD COLUMN paid_cycles TEXT NOT NULL DEFAULT '{}';`);
+  } catch {
+    // Column already exists
+  }
+
   initialized = true;
 }

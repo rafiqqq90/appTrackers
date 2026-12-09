@@ -143,6 +143,8 @@ export const backupService = {
       billingCycle: s.billingCycle ?? 'monthly',
       alertDaysBefore: Array.isArray(s.alertDaysBefore) ? s.alertDaysBefore : [7, 3, 1],
       status: s.status ?? 'active',
+      paidCycles:
+        s.paidCycles && typeof s.paidCycles === 'object' ? s.paidCycles : {},
       createdAt: s.createdAt || now,
       updatedAt: now,
       deletedAt: null,

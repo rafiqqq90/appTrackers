@@ -51,8 +51,8 @@ export function DraggableFolderList({
   onDragActiveChange,
 }: DraggableFolderListProps) {
   const { isDark, colors } = useThemeColors();
-  const { isPhone } = useResponsive();
-  const columns = isPhone ? 1 : 4;
+  const { isPhone, isDesktop } = useResponsive();
+  const columns = isDesktop ? 4 : isPhone ? 1 : 2;
 
   const [ordered, setOrdered] = useState<TaskFolder[]>(folders);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -103,12 +103,12 @@ export function DraggableFolderList({
     <View>
       <View className="flex-row items-center justify-between px-0.5 mb-2">
         <View className="flex-row items-center gap-2">
-          <Text className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+          <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
             Senarai Folder
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
-            className="text-[11px] text-zinc-400 dark:text-zinc-500"
+            className="text-[13px] text-zinc-400 dark:text-zinc-500"
           >
             {ordered.length}
           </Text>
@@ -450,7 +450,7 @@ function FolderDraggableCard({
     columns > 1
       ? cardWidth
         ? { width: cardWidth }
-        : { width: '24%' }
+        : { width: columns === 4 ? '24%' : '48.5%' }
       : { width: '100%' };
 
   const wrapperAnimatedStyle: any = isDragging
@@ -532,14 +532,14 @@ function FolderDraggableCard({
           <View className="flex-1 min-w-0">
             <Text
               numberOfLines={1}
-              className="text-[14px] font-semibold text-zinc-900 dark:text-[#F4F4F5]"
+              className="text-[16px] font-semibold text-zinc-900 dark:text-[#F4F4F5]"
             >
               {folder.name}
             </Text>
             <Text
               numberOfLines={1}
               style={{ fontVariant: ['tabular-nums'] }}
-              className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5"
+              className="text-[14px] text-zinc-500 dark:text-zinc-400 mt-0.5"
             >
               {counts.subfolderCount > 0
                 ? `${counts.subfolderCount} subfolder · `

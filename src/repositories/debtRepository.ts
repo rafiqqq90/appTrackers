@@ -53,6 +53,9 @@ export interface CreateDebtInput {
   notes?: string | null;
   receiptUri?: string | null;
   receiptName?: string | null;
+  historyReceiptUri?: string | null;
+  historyReceiptName?: string | null;
+  historyNote?: string | null;
 }
 
 export interface UpdateDebtInput {
@@ -67,6 +70,9 @@ export interface UpdateDebtInput {
   notes?: string | null;
   receiptUri?: string | null;
   receiptName?: string | null;
+  historyReceiptUri?: string | null;
+  historyReceiptName?: string | null;
+  historyNote?: string | null;
 }
 
 export const debtRepository = {
@@ -148,6 +154,10 @@ export const debtRepository = {
     const newEntries: DebtHistoryEntry[] = [];
 
     if (existing) {
+      const entryReceiptUri = input.historyReceiptUri ?? null;
+      const entryReceiptName = input.historyReceiptName ?? null;
+      const entryNote = input.historyNote?.trim() || null;
+
       const amountDelta = Number((input.amount - existing.amount).toFixed(2));
       if (Math.abs(amountDelta) > 0.0001) {
         newEntries.push({
@@ -157,6 +167,9 @@ export const debtRepository = {
           previousValue: existing.amount,
           newValue: input.amount,
           delta: amountDelta,
+          note: entryNote,
+          receiptUri: entryReceiptUri,
+          receiptName: entryReceiptName,
         });
       }
 
@@ -170,6 +183,23 @@ export const debtRepository = {
           previousValue: prevPaid,
           newValue: paidAmount,
           delta: paidDelta,
+          note: entryNote,
+          receiptUri: entryReceiptUri,
+          receiptName: entryReceiptName,
+        });
+      }
+
+      if (newEntries.length === 0 && entryReceiptUri) {
+        newEntries.push({
+          id: generateId(),
+          createdAt: now,
+          field: 'payment',
+          previousValue: prevPaid,
+          newValue: paidAmount,
+          delta: 0,
+          note: entryNote,
+          receiptUri: entryReceiptUri,
+          receiptName: entryReceiptName,
         });
       }
     }
@@ -198,11 +228,32 @@ export const debtRepository = {
       .run();
   },
 
-  updateHistory(id: string, history: DebtHistoryEntry[]): void {
+  updateHistory(
+    id: string,
+    history: DebtHistoryEntry[],
+    syncValues?: { amount?: number; paidAmount?: number }
+  ): void {
     const now = nowIsoUtc();
+    const existing = db.select().from(debts).where(eq(debts.id, id)).get();
+    const nextAmount =
+      syncValues?.amount !== undefined ? syncValues.amount : existing?.amount ?? 0;
+    const rawPaid =
+      syncValues?.paidAmount !== undefined
+        ? Math.max(0, syncValues.paidAmount)
+        : existing?.paid_amount ?? 0;
+    const nextPaid = Math.min(nextAmount, rawPaid);
+    const nextSettled = nextAmount > 0 && nextPaid >= nextAmount;
+
     db.update(debts)
       .set({
         history: JSON.stringify(history),
+        ...(syncValues
+          ? {
+              amount: nextAmount,
+              paid_amount: nextPaid,
+              is_settled: nextSettled ? 1 : 0,
+            }
+          : {}),
         updated_at: now,
         is_synced: 0,
       })

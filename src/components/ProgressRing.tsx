@@ -1,5 +1,6 @@
 import React from 'react';
 import { View } from 'react-native';
+import { Check } from 'lucide-react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { useThemeColors } from '../theme/useTheme';
 
@@ -24,6 +25,7 @@ export function ProgressRing({ progress, size = 34 }: ProgressRingProps) {
 
   const ringStroke = isDark ? '#2E2E36' : '#D4D4D8';
   const fillStroke = '#10B981';
+  const isComplete = clamped >= 1;
 
   return (
     <View style={{ width: size, height: size }} className="items-center justify-center">
@@ -32,11 +34,11 @@ export function ProgressRing({ progress, size = 34 }: ProgressRingProps) {
           cx={center}
           cy={center}
           r={outerRadius}
-          fill="none"
-          stroke={ringStroke}
+          fill={isComplete ? fillStroke : 'none'}
+          stroke={isComplete ? fillStroke : ringStroke}
           strokeWidth={1.5}
         />
-        {clamped > 0 ? (
+        {clamped > 0 && !isComplete ? (
           <Circle
             cx={center}
             cy={center}
@@ -50,6 +52,22 @@ export function ProgressRing({ progress, size = 34 }: ProgressRingProps) {
           />
         ) : null}
       </Svg>
+      {isComplete ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Check size={Math.round(size * 0.52)} color="#FFFFFF" strokeWidth={3} />
+        </View>
+      ) : null}
     </View>
   );
 }

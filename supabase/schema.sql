@@ -65,6 +65,7 @@ create table if not exists public.subscriptions (
   alert_days_before jsonb not null default '[7,3,1]'::jsonb,
   payment_method text null,
   status text not null default 'active',
+  paid_cycles jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   deleted_at timestamptz null
