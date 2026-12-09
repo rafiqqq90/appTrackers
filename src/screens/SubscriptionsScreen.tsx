@@ -2760,14 +2760,24 @@ export function SubscriptionsScreen() {
             >
               <View className="flex-row items-center gap-3">
                 <View
-                  className={`w-5 h-5 rounded-md border items-center justify-center ${
-                    subCyclePaid
-                      ? 'bg-emerald-500 border-emerald-500'
-                      : 'border-zinc-400 dark:border-zinc-600'
-                  }`}
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 6,
+                    borderWidth: 1.75,
+                    borderColor: subCyclePaid
+                      ? '#10B981'
+                      : isDark
+                      ? '#52525B'
+                      : '#A1A1AA',
+                    backgroundColor: subCyclePaid ? '#10B981' : 'transparent',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
                 >
                   {subCyclePaid ? (
-                    <Check size={13} color="#FFFFFF" strokeWidth={3} />
+                    <Check size={14} color="#FFFFFF" strokeWidth={3} />
                   ) : null}
                 </View>
                 <Text className="text-[15.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
