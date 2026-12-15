@@ -39,6 +39,8 @@ interface SyncStatusHeaderProps {
   pullProgress?: number;
   fancyTitle?: boolean;
   showBackup?: boolean;
+  /** Optional custom left hamburger (≡) button handler shown beside the header title */
+  onMenuPress?: () => void;
   drawerVisible?: boolean;
   onDrawerVisibleChange?: (visible: boolean) => void;
   drawerTranslateX?: Animated.Value;
@@ -54,6 +56,7 @@ export function SyncStatusHeader({
   pullProgress = 0,
   fancyTitle = false,
   showBackup = false,
+  onMenuPress,
   drawerVisible: controlledDrawerVisible,
   onDrawerVisibleChange,
   drawerTranslateX,
@@ -320,7 +323,7 @@ export function SyncStatusHeader({
       setImportText('');
       setStatusMsg({
         type: 'success',
-        text: `Import berjaya! ${summary.tasks} tugasan (${summary.taskFolders} folder), ${financeImported} rekod kewangan, dan ${summary.diaryEntries} catatan diari telah dipulihkan.`,
+        text: `Import berjaya! ${summary.tasks} tugasan (${summary.taskFolders} folder), ${financeImported} rekod kewangan, dan ${summary.diaryEntries} nota telah dipulihkan.`,
       });
     } catch (err) {
       setStatusMsg({
@@ -343,9 +346,15 @@ export function SyncStatusHeader({
           }}
           className="flex-row items-center gap-2.5 px-4 md:px-6 min-w-0"
         >
-          {showBackup && !isDesktop ? (
+          {(showBackup && !isDesktop) || onMenuPress ? (
             <Pressable
-              onPress={() => setDrawerOpen(true)}
+              onPress={() => {
+                if (onMenuPress) {
+                  onMenuPress();
+                } else {
+                  setDrawerOpen(true);
+                }
+              }}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Buka menu"
@@ -470,13 +479,13 @@ export function SyncStatusHeader({
 
           <View className="flex-1 rounded-xl bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] px-3 py-2">
             <Text className="text-[10.5px] text-zinc-500 dark:text-zinc-400">
-              Diari
+              Nota
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
               className="text-xs font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
             >
-              {diaryEntries.length} catatan
+              {diaryEntries.length} nota
             </Text>
           </View>
         </View>

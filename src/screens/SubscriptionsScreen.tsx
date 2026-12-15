@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRoute } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -19,15 +20,18 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Check,
+  ChevronDown,
   ChevronRight,
   Clock,
   Eye,
   FileImage,
+  Funnel,
   HandCoins,
   History,
   Pencil,
   Plus,
   Receipt,
+  Tag,
   Trash2,
   Upload,
   X,
@@ -127,6 +131,8 @@ const EXPENSE_CATEGORIES = [
   'Hiburan',
   'Lain-lain',
 ];
+
+const CUSTOM_EXPENSE_CATEGORIES_KEY = 'myrutin_custom_expense_categories';
 
 /**
  * Compresses web image Data URLs to <=1000px JPEG so offline localStorage never hits quota limits.
@@ -240,6 +246,50 @@ export function SubscriptionsScreen() {
     useState<string>('Semua');
   const [selectedCategoryFilter, setSelectedCategoryFilter] =
     useState<string>('Semua');
+  const [categoryFilterModalVisible, setCategoryFilterModalVisible] =
+    useState(false);
+  const [savedCustomExpenseCategories, setSavedCustomExpenseCategories] =
+    useState<string[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(CUSTOM_EXPENSE_CATEGORIES_KEY)
+      .then((raw) => {
+        if (!mounted || !raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const valid = parsed
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim())
+            .filter(Boolean);
+          setSavedCustomExpenseCategories(Array.from(new Set(valid)));
+        }
+      })
+      .catch(() => {
+        // ignore storage read error
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const persistCustomExpenseCategory = (categoryName: string) => {
+    const trimmed = categoryName.trim();
+    if (!trimmed || trimmed === 'Lain-lain' || EXPENSE_CATEGORIES.includes(trimmed)) {
+      return;
+    }
+    setSavedCustomExpenseCategories((prev) => {
+      if (prev.includes(trimmed)) return prev;
+      const next = [...prev, trimmed];
+      void AsyncStorage.setItem(
+        CUSTOM_EXPENSE_CATEGORIES_KEY,
+        JSON.stringify(next)
+      ).catch(() => {
+        // ignore storage write error
+      });
+      return next;
+    });
+  };
 
   useEffect(() => {
     const requestedSection = route.params?.section;
@@ -277,6 +327,7 @@ export function SubscriptionsScreen() {
   const [incNotes, setIncNotes] = useState('');
   const [incReceiptUri, setIncReceiptUri] = useState<string | null>(null);
   const [incReceiptName, setIncReceiptName] = useState<string | null>(null);
+  const [initialIncForm, setInitialIncForm] = useState('');
 
   // --- Senarai Komitmen Modal State ---
   const [subModalVisible, setSubModalVisible] = useState(false);
@@ -295,6 +346,7 @@ export function SubscriptionsScreen() {
   const [subCyclePaid, setSubCyclePaid] = useState(false);
   const [subReceiptUri, setSubReceiptUri] = useState<string | null>(null);
   const [subReceiptName, setSubReceiptName] = useState<string | null>(null);
+  const [initialSubForm, setInitialSubForm] = useState('');
 
   // --- Senarai Perbelanjaan Modal State ---
   const [expModalVisible, setExpModalVisible] = useState(false);
@@ -306,6 +358,7 @@ export function SubscriptionsScreen() {
   const [expenseDate, setExpenseDate] = useState(getLocalDateString());
   const [receiptUri, setReceiptUri] = useState<string | null>(null);
   const [receiptName, setReceiptName] = useState<string | null>(null);
+  const [initialExpForm, setInitialExpForm] = useState('');
 
   // --- Hutang (Memberi Hutang & Berhutang) Modal State ---
   const [debtModalVisible, setDebtModalVisible] = useState(false);
@@ -321,6 +374,7 @@ export function SubscriptionsScreen() {
   const [debtNotes, setDebtNotes] = useState('');
   const [debtReceiptUri, setDebtReceiptUri] = useState<string | null>(null);
   const [debtReceiptName, setDebtReceiptName] = useState<string | null>(null);
+  const [initialDebtForm, setInitialDebtForm] = useState('');
 
   const editingDebt = useMemo(
     () => (editingDebtId ? debts.find((d) => d.id === editingDebtId) ?? null : null),
@@ -345,6 +399,67 @@ export function SubscriptionsScreen() {
   const [latestEditNote, setLatestEditNote] = useState('');
   const [latestEditReceiptUri, setLatestEditReceiptUri] = useState<string | null>(null);
   const [latestEditReceiptName, setLatestEditReceiptName] = useState<string | null>(null);
+
+  const hasUnsavedIncChanges =
+    incModalVisible &&
+    JSON.stringify({
+      sourceName,
+      incAmountText,
+      incCategory,
+      customIncCategory,
+      incomeDate,
+      incNotes,
+      incReceiptUri,
+      incReceiptName,
+    }) !== initialIncForm;
+
+  const hasUnsavedSubChanges =
+    subModalVisible &&
+    JSON.stringify({
+      serviceName,
+      amountText,
+      billingCycle,
+      subStartDate,
+      subEndDate,
+      paymentMethod,
+      status,
+      subCyclePaid,
+      subReceiptUri,
+      subReceiptName,
+    }) !== initialSubForm;
+
+  const hasUnsavedExpChanges =
+    expModalVisible &&
+    JSON.stringify({
+      itemName,
+      expAmountText,
+      expCategory,
+      customCategory,
+      expenseDate,
+      receiptUri,
+      receiptName,
+    }) !== initialExpForm;
+
+  const hasUnsavedDebtChanges =
+    debtModalVisible &&
+    (selectedHistoryEntry && isLatestHistoryEntry
+      ? latestEditNewText !== String(selectedHistoryEntry.newValue) ||
+        latestEditNote !== (selectedHistoryEntry.note ?? '') ||
+        latestEditReceiptUri !== (selectedHistoryEntry.receiptUri ?? null) ||
+        latestEditReceiptName !== (selectedHistoryEntry.receiptName ?? null)
+      : !selectedHistoryEntry &&
+        JSON.stringify({
+          debtType,
+          personName,
+          debtTitle,
+          debtAmountText,
+          debtPaidAmountText,
+          debtDate,
+          debtDueDate,
+          debtNotes,
+          debtReceiptUri,
+          debtReceiptName,
+        }) !== initialDebtForm);
 
   // --- Receipt Fullscreen Viewer State ---
   const [previewReceipt, setPreviewReceipt] = useState<{
@@ -516,13 +631,55 @@ export function SubscriptionsScreen() {
     return { monthTotal, filteredTotal };
   }, [expenses, filteredExpenses]);
 
-  const usedCategories = useMemo(() => {
-    const set = new Set<string>(['Semua']);
-    for (const e of expenses) {
-      if (e.category) set.add(e.category);
+  const allExpenseCategories = useMemo(() => {
+    const baseWithoutOther = EXPENSE_CATEGORIES.filter((c) => c !== 'Lain-lain');
+    const customSet = new Set<string>();
+    for (const c of savedCustomExpenseCategories) {
+      if (c && c !== 'Lain-lain' && !baseWithoutOther.includes(c)) {
+        customSet.add(c);
+      }
     }
-    return Array.from(set);
-  }, [expenses]);
+    for (const e of expenses) {
+      const c = e.category?.trim();
+      if (c && c !== 'Lain-lain' && !baseWithoutOther.includes(c)) {
+        customSet.add(c);
+      }
+    }
+    return [...baseWithoutOther, ...Array.from(customSet), 'Lain-lain'];
+  }, [savedCustomExpenseCategories, expenses]);
+
+  const expensesInDateRange = useMemo(
+    () =>
+      expenses.filter((e) =>
+        selectedDateRange ? isDateInRange(e.expenseDate, selectedDateRange) : true
+      ),
+    [expenses, selectedDateRange]
+  );
+
+  const expenseCategoryCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of expensesInDateRange) {
+      if (e.category) {
+        map.set(e.category, (map.get(e.category) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [expensesInDateRange]);
+
+  const filterableExpenseCategories = useMemo(() => {
+    return Array.from(expenseCategoryCountMap.keys()).sort((a, b) =>
+      a.localeCompare(b)
+    );
+  }, [expenseCategoryCountMap]);
+
+  useEffect(() => {
+    if (
+      selectedCategoryFilter !== 'Semua' &&
+      !expenseCategoryCountMap.has(selectedCategoryFilter)
+    ) {
+      setSelectedCategoryFilter('Semua');
+    }
+  }, [selectedCategoryFilter, expenseCategoryCountMap]);
 
   // 4. Hutang (Memberi Hutang & Berhutang)
   const targetDebtType: DebtType = activeDebtTab === 'memberi' ? 'given' : 'taken';
@@ -601,24 +758,50 @@ export function SubscriptionsScreen() {
     setIncNotes('');
     setIncReceiptUri(null);
     setIncReceiptName(null);
+    setInitialIncForm(
+      JSON.stringify({
+        sourceName: '',
+        incAmountText: '',
+        incCategory: 'Gaji',
+        customIncCategory: '',
+        incomeDate: defaultDate,
+        incNotes: '',
+        incReceiptUri: null,
+        incReceiptName: null,
+      })
+    );
     setIncModalVisible(true);
   };
 
   const openEditIncModal = (inc: Income) => {
+    const initCat = INCOME_CATEGORIES.includes(inc.category)
+      ? inc.category
+      : 'Lain-lain';
+    const initCustomCat = INCOME_CATEGORIES.includes(inc.category)
+      ? ''
+      : inc.category;
+    const initNotes = inc.notes ?? '';
     setEditingIncId(inc.id);
     setSourceName(inc.sourceName);
     setIncAmountText(String(inc.amount));
-    if (INCOME_CATEGORIES.includes(inc.category)) {
-      setIncCategory(inc.category);
-      setCustomIncCategory('');
-    } else {
-      setIncCategory('Lain-lain');
-      setCustomIncCategory(inc.category);
-    }
+    setIncCategory(initCat);
+    setCustomIncCategory(initCustomCat);
     setIncomeDate(inc.incomeDate);
-    setIncNotes(inc.notes ?? '');
+    setIncNotes(initNotes);
     setIncReceiptUri(inc.receiptUri);
     setIncReceiptName(inc.receiptName);
+    setInitialIncForm(
+      JSON.stringify({
+        sourceName: inc.sourceName,
+        incAmountText: String(inc.amount),
+        incCategory: initCat,
+        customIncCategory: initCustomCat,
+        incomeDate: inc.incomeDate,
+        incNotes: initNotes,
+        incReceiptUri: inc.receiptUri,
+        incReceiptName: inc.receiptName,
+      })
+    );
     setIncModalVisible(true);
   };
 
@@ -693,6 +876,20 @@ export function SubscriptionsScreen() {
     setSubCyclePaid(false);
     setSubReceiptUri(null);
     setSubReceiptName(null);
+    setInitialSubForm(
+      JSON.stringify({
+        serviceName: '',
+        amountText: '',
+        billingCycle: 'monthly',
+        subStartDate: null,
+        subEndDate: null,
+        paymentMethod: '',
+        status: 'active',
+        subCyclePaid: false,
+        subReceiptUri: null,
+        subReceiptName: null,
+      })
+    );
     setSubModalVisible(true);
   };
 
@@ -711,22 +908,41 @@ export function SubscriptionsScreen() {
 
     const cycleKey = getSubscriptionCycleKey(sub, selectedMonthRefIso);
     const currentCyclePayment = sub.paidCycles?.[cycleKey];
+    const initEndDate = sub.endDate ?? null;
+    const initPaymentMethod = sub.paymentMethod ?? '';
+    const initPaid = Boolean(currentCyclePayment);
+    const initReceiptUri = currentCyclePayment?.receiptUri ?? null;
+    const initReceiptName = currentCyclePayment?.receiptName ?? null;
 
     setEditingSubId(sub.id);
     setServiceName(sub.serviceName);
     setAmountText(String(sub.amount));
     setBillingCycle(sub.billingCycle);
     setSubStartDate(earliestSiblingStart);
-    setSubEndDate(sub.endDate ?? null);
-    setPaymentMethod(sub.paymentMethod ?? '');
+    setSubEndDate(initEndDate);
+    setPaymentMethod(initPaymentMethod);
     setStatus(sub.status);
     setSubEditMode('forward');
     setSubEffectiveDate(getLocalDateString());
     setConfirmEditAllVisible(false);
     setSubViewMode('view');
-    setSubCyclePaid(Boolean(currentCyclePayment));
-    setSubReceiptUri(currentCyclePayment?.receiptUri ?? null);
-    setSubReceiptName(currentCyclePayment?.receiptName ?? null);
+    setSubCyclePaid(initPaid);
+    setSubReceiptUri(initReceiptUri);
+    setSubReceiptName(initReceiptName);
+    setInitialSubForm(
+      JSON.stringify({
+        serviceName: sub.serviceName,
+        amountText: String(sub.amount),
+        billingCycle: sub.billingCycle,
+        subStartDate: earliestSiblingStart,
+        subEndDate: initEndDate,
+        paymentMethod: initPaymentMethod,
+        status: sub.status,
+        subCyclePaid: initPaid,
+        subReceiptUri: initReceiptUri,
+        subReceiptName: initReceiptName,
+      })
+    );
     setSubModalVisible(true);
   };
 
@@ -943,23 +1159,43 @@ export function SubscriptionsScreen() {
     setExpenseDate(defaultDate);
     setReceiptUri(null);
     setReceiptName(null);
+    setInitialExpForm(
+      JSON.stringify({
+        itemName: '',
+        expAmountText: '',
+        expCategory: 'Makanan',
+        customCategory: '',
+        expenseDate: defaultDate,
+        receiptUri: null,
+        receiptName: null,
+      })
+    );
     setExpModalVisible(true);
   };
 
   const openEditExpModal = (exp: Expense) => {
+    const knownInList = allExpenseCategories.includes(exp.category);
+    const initCat = knownInList ? exp.category : 'Lain-lain';
+    const initCustomCat = knownInList ? '' : exp.category;
     setEditingExpId(exp.id);
     setItemName(exp.itemName);
     setExpAmountText(String(exp.amount));
-    if (EXPENSE_CATEGORIES.includes(exp.category)) {
-      setExpCategory(exp.category);
-      setCustomCategory('');
-    } else {
-      setExpCategory('Lain-lain');
-      setCustomCategory(exp.category);
-    }
+    setExpCategory(initCat);
+    setCustomCategory(initCustomCat);
     setExpenseDate(exp.expenseDate);
     setReceiptUri(exp.receiptUri);
     setReceiptName(exp.receiptName);
+    setInitialExpForm(
+      JSON.stringify({
+        itemName: exp.itemName,
+        expAmountText: String(exp.amount),
+        expCategory: initCat,
+        customCategory: initCustomCat,
+        expenseDate: exp.expenseDate,
+        receiptUri: exp.receiptUri,
+        receiptName: exp.receiptName,
+      })
+    );
     setExpModalVisible(true);
   };
 
@@ -996,6 +1232,8 @@ export function SubscriptionsScreen() {
         ? customCategory.trim()
         : expCategory;
 
+    persistCustomExpenseCategory(resolvedCategory);
+
     const payload = {
       itemName: itemName.trim(),
       amount,
@@ -1022,8 +1260,9 @@ export function SubscriptionsScreen() {
   // ================= HANDLERS: HUTANG (MEMBERI HUTANG & BERHUTANG) =================
   const openCreateDebtModal = () => {
     const defaultDate = getDefaultDateForNewEntry();
+    const initType: DebtType = activeDebtTab === 'memberi' ? 'given' : 'taken';
     setEditingDebtId(null);
-    setDebtType(activeDebtTab === 'memberi' ? 'given' : 'taken');
+    setDebtType(initType);
     setPersonName('');
     setDebtTitle('');
     setDebtAmountText('');
@@ -1035,24 +1274,56 @@ export function SubscriptionsScreen() {
     setDebtReceiptName(null);
     setSelectedHistoryId(null);
     setDebtViewMode('edit');
+    setInitialDebtForm(
+      JSON.stringify({
+        debtType: initType,
+        personName: '',
+        debtTitle: '',
+        debtAmountText: '',
+        debtPaidAmountText: '',
+        debtDate: defaultDate,
+        debtDueDate: null,
+        debtNotes: '',
+        debtReceiptUri: null,
+        debtReceiptName: null,
+      })
+    );
     setDebtModalVisible(true);
   };
 
   const openEditDebtModal = (debt: Debt) => {
+    const initTitle = debt.title ?? '';
+    const initPaidText = debt.paidAmount > 0 ? String(debt.paidAmount) : '';
+    const initDueDate = debt.dueDate ?? null;
+    const initNotes = debt.notes ?? '';
     setEditingDebtId(debt.id);
     setDebtType(debt.debtType);
     setPersonName(debt.personName);
-    setDebtTitle(debt.title ?? '');
+    setDebtTitle(initTitle);
     setDebtAmountText(String(debt.amount));
-    setDebtPaidAmountText(debt.paidAmount > 0 ? String(debt.paidAmount) : '');
+    setDebtPaidAmountText(initPaidText);
     setDebtDate(debt.debtDate);
-    setDebtDueDate(debt.dueDate ?? null);
-    setDebtNotes(debt.notes ?? '');
+    setDebtDueDate(initDueDate);
+    setDebtNotes(initNotes);
     // Start fresh so user can upload a new receipt/proof for each update save
     setDebtReceiptUri(null);
     setDebtReceiptName(null);
     setSelectedHistoryId(null);
     setDebtViewMode('view');
+    setInitialDebtForm(
+      JSON.stringify({
+        debtType: debt.debtType,
+        personName: debt.personName,
+        debtTitle: initTitle,
+        debtAmountText: String(debt.amount),
+        debtPaidAmountText: initPaidText,
+        debtDate: debt.debtDate,
+        debtDueDate: initDueDate,
+        debtNotes: initNotes,
+        debtReceiptUri: null,
+        debtReceiptName: null,
+      })
+    );
     setDebtModalVisible(true);
   };
 
@@ -2265,39 +2536,91 @@ export function SubscriptionsScreen() {
               </View>
             </View>
 
-            {/* Category Quick Filter Pills */}
-            {expenses.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerClassName="gap-1.5 py-0.5"
+            {/* Category Filter Bar: Semua + Funnel Button */}
+            <View className="flex-row items-center gap-1.5 py-0.5">
+              <Pressable
+                onPress={() => setSelectedCategoryFilter('Semua')}
+                className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 shrink-0 ${
+                  selectedCategoryFilter === 'Semua'
+                    ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                    : 'bg-white dark:bg-[#141416] border-zinc-200 dark:border-[#242428]'
+                }`}
               >
-                {usedCategories.map((cat) => {
-                  const active = selectedCategoryFilter === cat;
-                  return (
-                    <Pressable
-                      key={cat}
-                      onPress={() => setSelectedCategoryFilter(cat)}
-                      className={`px-2.5 py-1 rounded-lg border ${
-                        active
-                          ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
-                          : 'bg-white dark:bg-[#141416] border-zinc-200 dark:border-[#242428]'
-                      }`}
-                    >
-                      <Text
-                        className={`text-[13.5px] font-medium ${
-                          active
-                            ? 'text-white dark:text-[#0A0A0B]'
-                            : 'text-zinc-600 dark:text-zinc-400'
-                        }`}
-                      >
-                        {cat}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
+                <Text
+                  className={`text-[13.5px] font-semibold ${
+                    selectedCategoryFilter === 'Semua'
+                      ? 'text-white dark:text-[#0A0A0B]'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  Semua
+                </Text>
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className={`text-[12px] ${
+                    selectedCategoryFilter === 'Semua'
+                      ? 'text-zinc-300 dark:text-zinc-600'
+                      : 'text-zinc-400 dark:text-zinc-500'
+                  }`}
+                >
+                  {expensesInDateRange.length}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => setCategoryFilterModalVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Tapis mengikut kategori perbelanjaan"
+                className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 flex-shrink min-w-0 ${
+                  selectedCategoryFilter !== 'Semua'
+                    ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                    : 'bg-white dark:bg-[#141416] border-zinc-200 dark:border-[#242428]'
+                }`}
+              >
+                <Funnel
+                  size={13}
+                  color={
+                    selectedCategoryFilter !== 'Semua'
+                      ? isDark
+                        ? '#0A0A0B'
+                        : '#FFFFFF'
+                      : colors.iconStrong
+                  }
+                  strokeWidth={2}
+                />
+                <Text
+                  numberOfLines={1}
+                  className={`text-[13.5px] font-semibold flex-shrink ${
+                    selectedCategoryFilter !== 'Semua'
+                      ? 'text-white dark:text-[#0A0A0B]'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  {selectedCategoryFilter !== 'Semua'
+                    ? selectedCategoryFilter
+                    : 'Kategori'}
+                </Text>
+                {selectedCategoryFilter !== 'Semua' ? (
+                  <Text
+                    style={{ fontVariant: ['tabular-nums'] }}
+                    className="text-[12px] text-zinc-300 dark:text-zinc-600 shrink-0"
+                  >
+                    {filteredExpenses.length}
+                  </Text>
+                ) : null}
+                <ChevronDown
+                  size={13}
+                  color={
+                    selectedCategoryFilter !== 'Semua'
+                      ? isDark
+                        ? '#0A0A0B'
+                        : '#FFFFFF'
+                      : colors.icon
+                  }
+                  strokeWidth={2}
+                />
+              </Pressable>
+            </View>
 
             {/* Senarai Perbelanjaan List */}
             <View>
@@ -2443,6 +2766,7 @@ export function SubscriptionsScreen() {
         visible={incModalVisible}
         title={editingIncId ? 'Kemas Kini Pendapatan' : 'Rekod Pendapatan Baru'}
         onClose={() => setIncModalVisible(false)}
+        onSave={handleSaveInc}
         onDelete={
           editingIncId
             ? () =>
@@ -2458,6 +2782,7 @@ export function SubscriptionsScreen() {
             : undefined
         }
         deleteLabel="Padam Pendapatan"
+        hasUnsavedChanges={hasUnsavedIncChanges}
       >
               {/* 1. Sumber Pendapatan */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
@@ -2618,15 +2943,6 @@ export function SubscriptionsScreen() {
                   </Text>
                 </Pressable>
               )}
-
-              <Pressable
-                onPress={handleSaveInc}
-                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-              >
-                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
-                  Simpan
-                </Text>
-              </Pressable>
       </FormModal>
 
       {/* ================= MODAL 1: BUTIRAN / TAMBAH / KEMAS KINI KOMITMEN ================= */}
@@ -2640,6 +2956,11 @@ export function SubscriptionsScreen() {
             : 'Komitmen Baru'
         }
         onClose={() => setSubModalVisible(false)}
+        onSave={
+          editingSubId && subViewMode === 'view'
+            ? handleSaveSubPayment
+            : handleSaveSub
+        }
         onBack={
           editingSubId && subViewMode === 'edit'
             ? () => setSubViewMode('view')
@@ -2666,6 +2987,7 @@ export function SubscriptionsScreen() {
             : undefined
         }
         deleteLabel="Padam Komitmen"
+        hasUnsavedChanges={hasUnsavedSubChanges}
       >
         {editingSubId && subViewMode === 'view' ? (
           /* ================= MOD PAPARAN & BAYARAN KOMITMEN (READ-ONLY) ================= */
@@ -2870,16 +3192,6 @@ export function SubscriptionsScreen() {
                 </Text>
               </Pressable>
             )}
-
-            {/* 7. Bawah sekali: Simpan */}
-            <Pressable
-              onPress={handleSaveSubPayment}
-              className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-            >
-              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
-                Simpan
-              </Text>
-            </Pressable>
           </View>
         ) : (
           <>
@@ -3105,14 +3417,6 @@ export function SubscriptionsScreen() {
                 </View>
               ) : null}
 
-              <Pressable
-                onPress={handleSaveSub}
-                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-              >
-                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
-                  Simpan
-                </Text>
-              </Pressable>
           </>
         )}
       </FormModal>
@@ -3175,6 +3479,7 @@ export function SubscriptionsScreen() {
         visible={expModalVisible}
         title={editingExpId ? 'Kemas Kini Perbelanjaan' : 'Rekod Perbelanjaan Baru'}
         onClose={() => setExpModalVisible(false)}
+        onSave={handleSaveExp}
         onDelete={
           editingExpId
             ? () =>
@@ -3190,6 +3495,7 @@ export function SubscriptionsScreen() {
             : undefined
         }
         deleteLabel="Padam Perbelanjaan"
+        hasUnsavedChanges={hasUnsavedExpChanges}
       >
               {/* 1. Tarikh (atas sekali) */}
               <View className="mb-3">
@@ -3230,7 +3536,7 @@ export function SubscriptionsScreen() {
                 Kategori
               </Text>
               <View className="flex-row gap-1.5 mb-3 flex-wrap">
-                {EXPENSE_CATEGORIES.map((cat) => {
+                {allExpenseCategories.map((cat) => {
                   const active = expCategory === cat;
                   return (
                     <Pressable
@@ -3335,15 +3641,6 @@ export function SubscriptionsScreen() {
                   </Text>
                 </Pressable>
               )}
-
-              <Pressable
-                onPress={handleSaveExp}
-                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-              >
-                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
-                  Simpan
-                </Text>
-              </Pressable>
       </FormModal>
 
       {/* ================= MODAL 3: TAMBAH / KEMAS KINI HUTANG ================= */}
@@ -3368,6 +3665,15 @@ export function SubscriptionsScreen() {
           setSelectedHistoryId(null);
           setDebtModalVisible(false);
         }}
+        onSave={
+          selectedHistoryEntry
+            ? isLatestHistoryEntry
+              ? () => handleSaveLatestHistoryEntry(selectedHistoryEntry)
+              : undefined
+            : editingDebtId && debtViewMode === 'view'
+            ? undefined
+            : handleSaveDebt
+        }
         onBack={
           selectedHistoryEntry
             ? () => setSelectedHistoryId(null)
@@ -3413,6 +3719,7 @@ export function SubscriptionsScreen() {
             : undefined
         }
         deleteLabel={selectedHistoryEntry ? 'Padam Sejarah' : 'Padam Hutang'}
+        hasUnsavedChanges={hasUnsavedDebtChanges}
       >
               {selectedHistoryEntry && editingDebt ? (
                 /* ================= BUTIRAN KEMASKINI (LATEST BOLEH EDIT, LAMA READ-ONLY) ================= */
@@ -3575,17 +3882,6 @@ export function SubscriptionsScreen() {
                               </Pressable>
                             )}
                           </View>
-
-                          <Pressable
-                            onPress={() =>
-                              handleSaveLatestHistoryEntry(selectedHistoryEntry)
-                            }
-                            className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center mt-1"
-                          >
-                            <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
-                              Simpan
-                            </Text>
-                          </Pressable>
                         </>
                       ) : (
                         <>
@@ -4024,16 +4320,141 @@ export function SubscriptionsScreen() {
                 </View>
               ) : null}
 
-              <Pressable
-                onPress={handleSaveDebt}
-                className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-              >
-                <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
-                  Simpan
-                </Text>
-              </Pressable>
                 </>
               )}
+      </FormModal>
+
+      {/* ================= MODAL TAPIS KATEGORI PERBELANJAAN ================= */}
+      <FormModal
+        visible={categoryFilterModalVisible}
+        title="Tapis Kategori"
+        onClose={() => setCategoryFilterModalVisible(false)}
+        fullHeight={false}
+      >
+        <View className="gap-3">
+          <Pressable
+            onPress={() => {
+              setSelectedCategoryFilter('Semua');
+              setCategoryFilterModalVisible(false);
+            }}
+            className={`px-3.5 py-3 rounded-xl border flex-row items-center justify-between gap-3 ${
+              selectedCategoryFilter === 'Semua'
+                ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200 dark:border-[#242428]'
+            }`}
+          >
+            <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
+              <Funnel
+                size={15}
+                color={
+                  selectedCategoryFilter === 'Semua'
+                    ? isDark
+                      ? '#0A0A0B'
+                      : '#FFFFFF'
+                    : colors.iconStrong
+                }
+                strokeWidth={2}
+              />
+              <Text
+                className={`text-[15px] font-semibold ${
+                  selectedCategoryFilter === 'Semua'
+                    ? 'text-white dark:text-[#0A0A0B]'
+                    : 'text-zinc-900 dark:text-[#F4F4F5]'
+                }`}
+              >
+                Semua Kategori
+              </Text>
+            </View>
+            <View className="flex-row items-center gap-2 shrink-0">
+              <Text
+                style={{ fontVariant: ['tabular-nums'] }}
+                className={`text-[13px] font-medium ${
+                  selectedCategoryFilter === 'Semua'
+                    ? 'text-zinc-300 dark:text-zinc-600'
+                    : 'text-zinc-500 dark:text-zinc-400'
+                }`}
+              >
+                {expensesInDateRange.length}
+              </Text>
+              {selectedCategoryFilter === 'Semua' ? (
+                <Check
+                  size={15}
+                  color={isDark ? '#0A0A0B' : '#FFFFFF'}
+                  strokeWidth={2.5}
+                />
+              ) : null}
+            </View>
+          </Pressable>
+
+          {filterableExpenseCategories.length > 0 ? (
+          <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl overflow-hidden">
+            {filterableExpenseCategories.map((cat, idx) => {
+              const isSelected = selectedCategoryFilter === cat;
+              const count = expenseCategoryCountMap.get(cat) ?? 0;
+              return (
+                <Pressable
+                  key={cat}
+                  onPress={() => {
+                    setSelectedCategoryFilter(cat);
+                    setCategoryFilterModalVisible(false);
+                  }}
+                  className={`px-3.5 py-3 flex-row items-center justify-between gap-3 ${
+                    idx > 0 ? 'border-t border-black/5 dark:border-white/5' : ''
+                  } ${isSelected ? 'bg-zinc-900 dark:bg-[#F4F4F5]' : ''}`}
+                >
+                  <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
+                    <Tag
+                      size={14}
+                      color={
+                        isSelected
+                          ? isDark
+                            ? '#0A0A0B'
+                            : '#FFFFFF'
+                          : colors.iconStrong
+                      }
+                      strokeWidth={1.9}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      className={`text-[15px] flex-1 ${
+                        isSelected
+                          ? 'font-semibold text-white dark:text-[#0A0A0B]'
+                          : 'font-medium text-zinc-900 dark:text-[#F4F4F5]'
+                      }`}
+                    >
+                      {cat}
+                    </Text>
+                  </View>
+
+                  <View className="flex-row items-center gap-2 shrink-0">
+                    <Text
+                      style={{ fontVariant: ['tabular-nums'] }}
+                      className={`text-[13px] font-medium ${
+                        isSelected
+                          ? 'text-zinc-300 dark:text-zinc-600'
+                          : 'text-zinc-500 dark:text-zinc-400'
+                      }`}
+                    >
+                      {count}
+                    </Text>
+                    {isSelected ? (
+                      <Check
+                        size={15}
+                        color={isDark ? '#0A0A0B' : '#FFFFFF'}
+                        strokeWidth={2.5}
+                      />
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+          ) : (
+            <Text className="text-[13.5px] text-zinc-400 dark:text-zinc-500 text-center py-2">
+              Tiada kategori dengan rekod dalam tempoh ini.
+            </Text>
+          )}
+        </View>
       </FormModal>
 
       <ConfirmDeleteModal

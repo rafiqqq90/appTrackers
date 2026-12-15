@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
-import { Trash2 } from 'lucide-react-native';
 import {
   useModalBackdropStore,
   type ActiveConfirmDialog,
@@ -59,10 +58,6 @@ export function ConfirmDeleteCard({
           padding: 20,
         }}
       >
-        <View className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/25 items-center justify-center mb-3">
-          <Trash2 size={18} color={colors.danger} />
-        </View>
-
         <Text className="text-[17.5px] md:text-[18.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
           {title}
         </Text>

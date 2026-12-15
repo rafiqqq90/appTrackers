@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  Dimensions,
   Easing,
   Image,
   Keyboard,
@@ -11,10 +10,11 @@ import {
   Pressable,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, MoreVertical, Pencil, Trash2, X } from 'lucide-react-native';
+import { ChevronLeft, Pencil, Trash2, X } from 'lucide-react-native';
 import { ConfirmDeleteCard } from './ConfirmDeleteModal';
 import { useModalBackdropStore } from '../theme/useModalBackdrop';
 import { useResponsive } from '../theme/useResponsive';
@@ -24,10 +24,13 @@ interface FormModalProps {
   visible: boolean;
   title: string;
   onClose: () => void;
-  /** When provided (edit mode), replaces the header (X) with a 3-dot menu containing Close & Delete */
+  /** Optional primary save action rendered at the bottom of the sheet (side-by-side with delete icon when onDelete is set) */
+  onSave?: () => void;
+  saveLabel?: string;
+  /** When provided (edit mode), renders a red trash icon button beside Simpan (or a subtle red delete button if no onSave) */
   onDelete?: () => void;
   deleteLabel?: string;
-  /** Optional edit action inside the 3-dot menu (e.g. switching from read-only view to edit mode) */
+  /** Optional edit action button shown beside the close (X) button in the header */
   onEdit?: () => void;
   editLabel?: string;
   /** Optional back button (<) on the left of the header title */
@@ -37,6 +40,8 @@ interface FormModalProps {
   scrollable?: boolean;
   /** Whether the sheet rises to full screen height like Threads compose (default: true) */
   fullHeight?: boolean;
+  /** When true, attempting to close (X, backdrop, or swipe-down) shows a "Kekalkan perubahan?" prompt */
+  hasUnsavedChanges?: boolean;
 }
 
 const DISMISS_DRAG_THRESHOLD = 95;
@@ -51,6 +56,8 @@ export function FormModal({
   visible,
   title,
   onClose,
+  onSave,
+  saveLabel = 'Simpan',
   onDelete,
   deleteLabel = 'Padam',
   onEdit,
@@ -59,6 +66,7 @@ export function FormModal({
   children,
   scrollable = true,
   fullHeight = true,
+  hasUnsavedChanges = false,
 }: FormModalProps) {
   const { colors } = useThemeColors();
   const { iconMd } = useResponsive();
@@ -70,36 +78,69 @@ export function FormModal({
     (s) => s.activeReceiptPreview
   );
 
-  const [menuOpen, setMenuOpen] = useState(false);
   const [rendered, setRendered] = useState(visible);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const { height: rawWindowHeight } = useWindowDimensions();
 
   useEffect(() => {
     if (!visible) {
       setKeyboardHeight(0);
       return;
     }
+
+    if (Platform.OS === 'web') {
+      if (typeof window === 'undefined' || !window.visualViewport) return;
+      const vv = window.visualViewport;
+      const updateWebKeyboard = () => {
+        const diff = Math.round(window.innerHeight - vv.height - vv.offsetTop);
+        // Ignore small browser chrome / address-bar shifts (< 80px)
+        setKeyboardHeight(diff > 80 ? diff : 0);
+      };
+      updateWebKeyboard();
+      vv.addEventListener('resize', updateWebKeyboard);
+      vv.addEventListener('scroll', updateWebKeyboard);
+      return () => {
+        vv.removeEventListener('resize', updateWebKeyboard);
+        vv.removeEventListener('scroll', updateWebKeyboard);
+      };
+    }
+
     const showEvent =
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent =
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
     const showSub = Keyboard.addListener(showEvent, (e) => {
-      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+      setKeyboardHeight(Math.max(0, Math.round(e.endCoordinates?.height ?? 0)));
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
       setKeyboardHeight(0);
     });
+    const changeSub =
+      Platform.OS === 'ios'
+        ? Keyboard.addListener('keyboardWillChangeFrame', (e) => {
+            const screenH = rawWindowHeight || 800;
+            const nextH = Math.max(
+              0,
+              Math.round(screenH - (e.endCoordinates?.screenY ?? screenH))
+            );
+            setKeyboardHeight(nextH);
+          })
+        : null;
 
     return () => {
       showSub.remove();
       hideSub.remove();
+      changeSub?.remove();
     };
-  }, [visible]);
+  }, [visible, rawWindowHeight]);
 
-  const windowHeight = Dimensions.get('window').height || 800;
+  const windowHeight = rawWindowHeight || 800;
   const topOffset = Math.max(insets.top, 16) + 12;
-  const sheetHeight = Math.max(420, windowHeight - topOffset);
+  const availableSheetHeight = Math.max(
+    240,
+    windowHeight - topOffset - keyboardHeight
+  );
   const offscreenY = windowHeight;
 
   const sheetTranslateY = useRef(new Animated.Value(offscreenY)).current;
@@ -131,7 +172,6 @@ export function FormModal({
   // Slide-Up with Spring Physics on open; smooth slide-down on close
   useEffect(() => {
     if (visible) {
-      setMenuOpen(false);
       setRendered(true);
       sheetTranslateY.setValue(offscreenY);
       backdropOpacity.setValue(0);
@@ -152,7 +192,6 @@ export function FormModal({
         }),
       ]).start();
     } else if (rendered) {
-      setMenuOpen(false);
       Animated.parallel([
         Animated.timing(sheetTranslateY, {
           toValue: offscreenY,
@@ -174,8 +213,23 @@ export function FormModal({
   }, [visible, rendered, offscreenY, sheetTranslateY, backdropOpacity]);
 
   const handleClose = () => {
-    setMenuOpen(false);
     onCloseRef.current();
+  };
+
+  const snapSheetBack = () => {
+    Animated.parallel([
+      Animated.spring(sheetTranslateY, {
+        toValue: 0,
+        damping: 20,
+        stiffness: 240,
+        useNativeDriver: true,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: 160,
+        useNativeDriver: true,
+      }),
+    ]).start();
   };
 
   const applyDragDelta = (dy: number) => {
@@ -195,19 +249,7 @@ export function FormModal({
     if (dy > DISMISS_DRAG_THRESHOLD || vy > 0.65) {
       handleClose();
     } else {
-      Animated.parallel([
-        Animated.spring(sheetTranslateY, {
-          toValue: 0,
-          damping: 20,
-          stiffness: 240,
-          useNativeDriver: true,
-        }),
-        Animated.timing(backdropOpacity, {
-          toValue: 1,
-          duration: 160,
-          useNativeDriver: true,
-        }),
-      ]).start();
+      snapSheetBack();
     }
   };
 
@@ -301,7 +343,10 @@ export function FormModal({
       statusBarTranslucent
       onRequestClose={handleClose}
     >
-        <View className="flex-1 justify-end items-center">
+        <View
+          className="flex-1 justify-end items-center"
+          style={{ paddingBottom: keyboardHeight }}
+        >
           {/* Dimmed animated backdrop */}
           <Animated.View
             style={{
@@ -325,7 +370,9 @@ export function FormModal({
           {/* Full-Screen / Auto-Height Threads-style Bottom Sheet Card */}
           <Animated.View
             style={{
-              ...(fullHeight ? { height: sheetHeight } : { maxHeight: sheetHeight }),
+              ...(fullHeight
+                ? { height: availableSheetHeight }
+                : { maxHeight: availableSheetHeight }),
               width: '100%',
               maxWidth: 672,
               backgroundColor: colors.card,
@@ -342,7 +389,6 @@ export function FormModal({
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
-                if (menuOpen) setMenuOpen(false);
               }}
               className={fullHeight ? 'flex-1 w-full' : 'w-full'}
             >
@@ -371,7 +417,6 @@ export function FormModal({
                         <Pressable
                           onPress={(e) => {
                             e.stopPropagation();
-                            setMenuOpen(false);
                             onBack();
                           }}
                           hitSlop={8}
@@ -392,109 +437,135 @@ export function FormModal({
                     </Text>
                   </View>
 
-                  {onDelete ? (
-                    <View
-                      {...(Platform.OS === 'web'
-                        ? ({ dataSet: { sheetBtn: 'true' } } as any)
-                        : {})}
-                    >
-                      <Pressable
-                        onPress={(e) => {
-                          e.stopPropagation();
-                          setMenuOpen((prev) => !prev);
-                        }}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel="Pilihan lanjut"
-                        className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center"
-                      >
-                        <MoreVertical size={iconMd} color={colors.iconStrong} />
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <View
-                      {...(Platform.OS === 'web'
-                        ? ({ dataSet: { sheetBtn: 'true' } } as any)
-                        : {})}
-                    >
-                      <Pressable
-                        onPress={handleClose}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel="Tutup"
-                        className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center"
-                      >
-                        <X size={iconMd} color={colors.iconStrong} />
-                      </Pressable>
-                    </View>
-                  )}
-                </View>
-
-                {/* 3-Dot Dropdown Menu */}
-                {onDelete && menuOpen ? (
-                  <View className="absolute right-5 top-14 z-50 w-44 rounded-xl p-1.5 bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-[#2A2A32] shadow-2xl gap-1">
-                    <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        handleClose();
-                      }}
-                      className="rounded-lg px-3 py-2 flex-row items-center gap-2 bg-zinc-100 dark:bg-[#222228]"
-                    >
-                      <X size={14} color={colors.iconStrong} />
-                      <Text className="text-[14px] font-medium text-zinc-700 dark:text-zinc-300">
-                        Tutup
-                      </Text>
-                    </Pressable>
-
+                  <View
+                    className="flex-row items-center gap-2 shrink-0"
+                    {...(Platform.OS === 'web'
+                      ? ({ dataSet: { sheetBtn: 'true' } } as any)
+                      : {})}
+                  >
                     {onEdit ? (
                       <Pressable
                         onPress={(e) => {
                           e.stopPropagation();
-                          setMenuOpen(false);
                           onEdit();
                         }}
-                        className="rounded-lg px-3 py-2 flex-row items-center gap-2 bg-zinc-100 dark:bg-[#222228]"
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={editLabel}
+                        className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center"
                       >
-                        <Pencil size={14} color={colors.iconStrong} />
-                        <Text className="text-[14px] font-medium text-zinc-700 dark:text-zinc-200">
-                          {editLabel}
-                        </Text>
+                        <Pencil size={iconMd - 1} color={colors.iconStrong} />
                       </Pressable>
                     ) : null}
 
                     <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        setMenuOpen(false);
-                        onDelete();
-                      }}
-                      className="bg-red-600 active:bg-red-700 rounded-lg px-3 py-2 flex-row items-center gap-2"
+                      onPress={handleClose}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Tutup"
+                      className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center"
                     >
-                      <Trash2 size={14} color="#FFFFFF" />
-                      <Text className="text-[14px] font-semibold text-white">
-                        {deleteLabel}
-                      </Text>
+                      <X size={iconMd} color={colors.iconStrong} />
                     </Pressable>
                   </View>
-                ) : null}
+                </View>
               </View>
 
               {/* Sheet Body */}
-              {scrollable ? (
+              {scrollable || keyboardHeight > 0 ? (
                 <ScrollView
-                  className="flex-1"
+                  className={fullHeight ? 'flex-1' : undefined}
                   keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode="interactive"
                   showsVerticalScrollIndicator={false}
                   contentContainerStyle={{
                     padding: 20,
-                    paddingBottom: bottomPad + 24 + keyboardHeight,
+                    paddingBottom: keyboardHeight > 0 ? 20 : bottomPad + 24,
                   }}
                 >
                   {children}
+                  {onSave ? (
+                    <View className="flex-row items-center gap-2.5 mt-1">
+                      {onDelete ? (
+                        <Pressable
+                          onPress={onDelete}
+                          accessibilityRole="button"
+                          accessibilityLabel={deleteLabel}
+                          hitSlop={8}
+                          className="w-11 h-12 items-center justify-center shrink-0"
+                        >
+                          <Trash2 size={20} color="#EF4444" strokeWidth={2} />
+                        </Pressable>
+                      ) : null}
+
+                      <Pressable
+                        onPress={onSave}
+                        className="flex-1 h-12 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center"
+                      >
+                        <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
+                          {saveLabel}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : onDelete ? (
+                    <Pressable
+                      onPress={onDelete}
+                      accessibilityRole="button"
+                      accessibilityLabel={deleteLabel}
+                      className="mt-2.5 h-11 flex-row items-center justify-center gap-2"
+                    >
+                      <Trash2 size={16} color="#EF4444" strokeWidth={2} />
+                      <Text
+                        style={{ color: '#EF4444' }}
+                        className="font-medium text-[15px]"
+                      >
+                        {deleteLabel}
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </ScrollView>
               ) : (
                 <View className="flex-1" style={{ padding: 20, paddingBottom: bottomPad + 24 }}>
                   {children}
+                  {onSave ? (
+                    <View className="flex-row items-center gap-2.5 mt-1">
+                      {onDelete ? (
+                        <Pressable
+                          onPress={onDelete}
+                          accessibilityRole="button"
+                          accessibilityLabel={deleteLabel}
+                          hitSlop={8}
+                          className="w-11 h-12 items-center justify-center shrink-0"
+                        >
+                          <Trash2 size={20} color="#EF4444" strokeWidth={2} />
+                        </Pressable>
+                      ) : null}
+
+                      <Pressable
+                        onPress={onSave}
+                        className="flex-1 h-12 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center"
+                      >
+                        <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
+                          {saveLabel}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : onDelete ? (
+                    <Pressable
+                      onPress={onDelete}
+                      accessibilityRole="button"
+                      accessibilityLabel={deleteLabel}
+                      className="mt-2.5 h-11 flex-row items-center justify-center gap-2"
+                    >
+                      <Trash2 size={16} color="#EF4444" strokeWidth={2} />
+                      <Text
+                        style={{ color: '#EF4444' }}
+                        className="font-medium text-[15px]"
+                      >
+                        {deleteLabel}
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               )}
             </Pressable>

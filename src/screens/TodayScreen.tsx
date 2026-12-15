@@ -16,11 +16,17 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  ChevronDown,
   ChevronRight,
+  Clock,
   Flame,
   Folder,
+  Funnel,
   Inbox,
+  Repeat,
 } from 'lucide-react-native';
+import { DailyTaskHeatmap } from '../components/DailyTaskHeatmap';
+import { FormModal } from '../components/FormModal';
 import { getLeftDrawerWidth } from '../components/LeftSideDrawer';
 import { ProgressRing } from '../components/ProgressRing';
 import { SyncStatusHeader } from '../components/SyncStatusHeader';
@@ -32,7 +38,9 @@ import {
   calculateDailyStreak,
   daysUntilDate,
   formatCurrency,
+  formatDaysOfWeek,
   formatDisplayDate,
+  formatMonthlyDays,
   getNextBillingDateForSub,
   getSubscriptionCycleKey,
   isTaskScheduledForDate,
@@ -52,11 +60,37 @@ const RECURRENCE_SHORT_LABEL: Record<RecurrenceType, string> = {
 
 const UNASSIGNED_FOLDER_KEY = '__unassigned__';
 
+interface FolderFilterNode {
+  folder: TaskFolder;
+  depth: number;
+  totalCount: number;
+  children: FolderFilterNode[];
+}
+
+function getTaskRecurrenceDetail(task: Task): string {
+  if (task.recurrenceType === 'daily') return 'Harian (Setiap hari)';
+  if (task.recurrenceType === 'weekly') {
+    return `Mingguan · ${formatDaysOfWeek(task.daysOfWeek)}`;
+  }
+  if (task.recurrenceType === 'biweekly') {
+    return `2 Minggu · ${formatDaysOfWeek(task.daysOfWeek)}`;
+  }
+  if (task.recurrenceType === 'monthly') {
+    return `Bulanan · ${formatMonthlyDays(task.daysOfWeek)}`;
+  }
+  return 'Sekali';
+}
+
 export function TodayScreen() {
-  const { colors } = useThemeColors();
+  const { isDark, colors } = useThemeColors();
   const { isDesktop, progressRingSize, iconMd } = useResponsive();
   const navigation = useNavigation<any>();
   const [selectedFolderTab, setSelectedFolderTab] = useState<string>('all');
+  const [folderFilterModalVisible, setFolderFilterModalVisible] = useState(false);
+  const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const {
     scrollViewRef,
     isRefreshing,
@@ -114,24 +148,32 @@ export function TodayScreen() {
     }
   };
 
-  const groupedTasks = useMemo(() => {
-    const folderMap = new Map<string, TaskFolder>();
+  const folderMap = useMemo(() => {
+    const map = new Map<string, TaskFolder>();
     for (const f of taskFolders) {
-      folderMap.set(f.id, f);
+      map.set(f.id, f);
     }
+    return map;
+  }, [taskFolders]);
 
-    const getFolderPath = (folderId: string): string => {
-      const parts: string[] = [];
-      const visited = new Set<string>();
-      let curr: TaskFolder | undefined = folderMap.get(folderId);
-      while (curr && !visited.has(curr.id)) {
-        visited.add(curr.id);
-        parts.unshift(curr.name);
-        curr = curr.parentId ? folderMap.get(curr.parentId) : undefined;
-      }
-      return parts.join(' / ');
-    };
+  const getFolderPath = (folderId: string): string => {
+    const parts: string[] = [];
+    const visited = new Set<string>();
+    let curr: TaskFolder | undefined = folderMap.get(folderId);
+    while (curr && !visited.has(curr.id)) {
+      visited.add(curr.id);
+      parts.unshift(curr.name);
+      curr = curr.parentId ? folderMap.get(curr.parentId) : undefined;
+    }
+    return parts.join(' / ');
+  };
 
+  const selectedTask = useMemo(
+    () => (selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null),
+    [tasks, selectedTaskId]
+  );
+
+  const groupedTasks = useMemo(() => {
     const getFolderSortKey = (folderId: string): string => {
       const keys: string[] = [];
       const visited = new Set<string>();
@@ -170,26 +212,123 @@ export function TodayScreen() {
         };
       })
       .sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-  }, [todayTasks, completedIds, taskFolders]);
+  }, [todayTasks, completedIds, folderMap]);
+
+  const folderChildrenMap = useMemo(() => {
+    const map = new Map<string | null, TaskFolder[]>();
+    for (const f of taskFolders) {
+      const parentKey = f.parentId && folderMap.has(f.parentId) ? f.parentId : null;
+      const list = map.get(parentKey) ?? [];
+      list.push(f);
+      map.set(parentKey, list);
+    }
+    for (const list of map.values()) {
+      list.sort(
+        (a, b) =>
+          (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+          a.name.localeCompare(b.name)
+      );
+    }
+    return map;
+  }, [taskFolders, folderMap]);
+
+  const directCountByFolder = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const group of groupedTasks) {
+      counts.set(group.key, group.items.length);
+    }
+    return counts;
+  }, [groupedTasks]);
+
+  const folderFilterTree = useMemo<FolderFilterNode[]>(() => {
+    const buildNodes = (
+      parentId: string | null,
+      depth: number,
+      visited: Set<string>
+    ): FolderFilterNode[] => {
+      const childrenFolders = folderChildrenMap.get(parentId) ?? [];
+      const nodes: FolderFilterNode[] = [];
+      for (const folder of childrenFolders) {
+        if (visited.has(folder.id)) continue;
+        const nextVisited = new Set(visited);
+        nextVisited.add(folder.id);
+        const childNodes = buildNodes(folder.id, depth + 1, nextVisited);
+        const directCount = directCountByFolder.get(folder.id) ?? 0;
+        const childrenCount = childNodes.reduce((sum, c) => sum + c.totalCount, 0);
+        nodes.push({
+          folder,
+          depth,
+          totalCount: directCount + childrenCount,
+          children: childNodes,
+        });
+      }
+      return nodes;
+    };
+    return buildNodes(null, 0, new Set());
+  }, [folderChildrenMap, directCountByFolder]);
+
+  const unassignedRemainingCount = directCountByFolder.get(UNASSIGNED_FOLDER_KEY) ?? 0;
 
   useEffect(() => {
-    if (
-      selectedFolderTab !== 'all' &&
-      !groupedTasks.some((g) => g.key === selectedFolderTab)
-    ) {
+    if (selectedFolderTab === 'all') return;
+    if (selectedFolderTab === UNASSIGNED_FOLDER_KEY) {
+      if (unassignedRemainingCount === 0) {
+        setSelectedFolderTab('all');
+      }
+      return;
+    }
+    if (!folderMap.has(selectedFolderTab)) {
       setSelectedFolderTab('all');
     }
-  }, [groupedTasks, selectedFolderTab]);
+  }, [selectedFolderTab, folderMap, unassignedRemainingCount]);
 
   const visibleTaskGroups = useMemo(() => {
     if (selectedFolderTab === 'all') return groupedTasks;
-    return groupedTasks.filter((g) => g.key === selectedFolderTab);
-  }, [groupedTasks, selectedFolderTab]);
+    if (selectedFolderTab === UNASSIGNED_FOLDER_KEY) {
+      return groupedTasks.filter((g) => g.key === UNASSIGNED_FOLDER_KEY);
+    }
+    const matchingFolderIds = new Set<string>();
+    const collectDescendants = (folderId: string) => {
+      if (matchingFolderIds.has(folderId)) return;
+      matchingFolderIds.add(folderId);
+      const children = folderChildrenMap.get(folderId) ?? [];
+      for (const child of children) {
+        collectDescendants(child.id);
+      }
+    };
+    collectDescendants(selectedFolderTab);
+    return groupedTasks.filter((g) => matchingFolderIds.has(g.key));
+  }, [groupedTasks, selectedFolderTab, folderChildrenMap]);
 
   const totalRemainingTasks = useMemo(
     () => groupedTasks.reduce((sum, g) => sum + g.items.length, 0),
     [groupedTasks]
   );
+
+  const visibleRemainingTasks = useMemo(
+    () => visibleTaskGroups.reduce((sum, g) => sum + g.items.length, 0),
+    [visibleTaskGroups]
+  );
+
+  const selectedFolderLabel = useMemo(() => {
+    if (selectedFolderTab === 'all') return null;
+    if (selectedFolderTab === UNASSIGNED_FOLDER_KEY) return 'Tanpa Folder';
+    return folderMap.has(selectedFolderTab)
+      ? getFolderPath(selectedFolderTab)
+      : null;
+  }, [selectedFolderTab, folderMap]);
+
+  const toggleFolderExpand = (folderId: string) => {
+    setExpandedFolderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderId)) {
+        next.delete(folderId);
+      } else {
+        next.add(folderId);
+      }
+      return next;
+    });
+  };
 
   const upcomingSubs = useMemo(() => {
     const todayIso = getLocalDateString();
@@ -483,15 +622,11 @@ export function TodayScreen() {
             </Pressable>
           </View>
 
-          {groupedTasks.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerClassName="gap-1.5 pb-2.5"
-            >
+          {groupedTasks.length > 0 || taskFolders.length > 0 ? (
+            <View className="flex-row items-center gap-1.5 pb-2.5">
               <Pressable
                 onPress={() => setSelectedFolderTab('all')}
-                className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 shrink-0 ${
                   selectedFolderTab === 'all'
                     ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
                     : 'bg-white dark:bg-[#141416] border-zinc-200/90 dark:border-[#242428]'
@@ -518,58 +653,70 @@ export function TodayScreen() {
                 </Text>
               </Pressable>
 
-              {groupedTasks.map((group) => {
-                const active = selectedFolderTab === group.key;
-                const TabIcon = group.isUnassigned ? Inbox : Folder;
-                return (
-                  <Pressable
-                    key={group.key}
-                    onPress={() => setSelectedFolderTab(group.key)}
-                    className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 ${
-                      active
-                        ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
-                        : 'bg-white dark:bg-[#141416] border-zinc-200/90 dark:border-[#242428]'
-                    }`}
+              <Pressable
+                onPress={() => setFolderFilterModalVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Tapis mengikut folder"
+                className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 flex-shrink min-w-0 ${
+                  selectedFolderTab !== 'all'
+                    ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                    : 'bg-white dark:bg-[#141416] border-zinc-200/90 dark:border-[#242428]'
+                }`}
+              >
+                <Funnel
+                  size={13}
+                  color={
+                    selectedFolderTab !== 'all'
+                      ? isDark
+                        ? '#0A0A0B'
+                        : '#FFFFFF'
+                      : colors.iconStrong
+                  }
+                  strokeWidth={2}
+                />
+                <Text
+                  numberOfLines={1}
+                  className={`text-[14px] font-semibold flex-shrink ${
+                    selectedFolderTab !== 'all'
+                      ? 'text-white dark:text-[#0A0A0B]'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  {selectedFolderLabel ?? 'Folder'}
+                </Text>
+                {selectedFolderTab !== 'all' ? (
+                  <Text
+                    style={{ fontVariant: ['tabular-nums'] }}
+                    className="text-[12.5px] text-zinc-300 dark:text-zinc-600 shrink-0"
                   >
-                    <TabIcon
-                      size={12}
-                      color={active ? '#0A0A0B' : colors.icon}
-                      strokeWidth={2}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      className={`text-[14px] font-semibold ${
-                        active
-                          ? 'text-white dark:text-[#0A0A0B]'
-                          : 'text-zinc-600 dark:text-zinc-400'
-                      }`}
-                    >
-                      {group.label}
-                    </Text>
-                    <Text
-                      style={{ fontVariant: ['tabular-nums'] }}
-                      className={`text-[12.5px] ${
-                        active
-                          ? 'text-zinc-300 dark:text-zinc-600'
-                          : 'text-zinc-400 dark:text-zinc-500'
-                      }`}
-                    >
-                      {group.items.length}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+                    {visibleRemainingTasks}
+                  </Text>
+                ) : null}
+                <ChevronDown
+                  size={13}
+                  color={
+                    selectedFolderTab !== 'all'
+                      ? isDark
+                        ? '#0A0A0B'
+                        : '#FFFFFF'
+                      : colors.icon
+                  }
+                  strokeWidth={2}
+                />
+              </Pressable>
+            </View>
           ) : null}
 
-          {groupedTasks.length === 0 ? (
+          {visibleTaskGroups.length === 0 ? (
             <View className="bg-white dark:bg-[#141416] rounded-xl px-4 py-5 border border-zinc-200/90 dark:border-[#242428] items-center">
               <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-700 dark:text-zinc-300">
-                {todayTasks.length > 0
+                {selectedFolderTab !== 'all'
+                  ? 'Tiada tugasan belum selesai dalam folder ini'
+                  : todayTasks.length > 0
                   ? 'Semua tugasan hari ini selesai'
                   : 'Tiada tugasan hari ini'}
               </Text>
-              {todayTasks.length === 0 ? (
+              {selectedFolderTab === 'all' && todayTasks.length === 0 ? (
                 <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
                   Tambah di tab Tugasan.
                 </Text>
@@ -580,10 +727,14 @@ export function TodayScreen() {
               <ScrollView
                 nestedScrollEnabled
                 showsVerticalScrollIndicator
-                style={{ maxHeight: 320 }}
+                style={{ maxHeight: isDesktop ? 460 : 420 }}
               >
               {visibleTaskGroups.map((group, groupIdx) => {
                 const GroupIcon = group.isUnassigned ? Inbox : Folder;
+                const showGroupHeader =
+                  selectedFolderTab === 'all' ||
+                  visibleTaskGroups.length > 1 ||
+                  group.key !== selectedFolderTab;
 
                 return (
                   <View
@@ -594,24 +745,24 @@ export function TodayScreen() {
                         : ''
                     }
                   >
-                    {selectedFolderTab === 'all' ? (
-                      <View className="px-4 py-1.5 bg-zinc-50/90 dark:bg-[#101012] border-b border-black/5 dark:border-white/5 flex-row items-center justify-between gap-2">
+                    {showGroupHeader ? (
+                      <View className="px-4 py-2 bg-zinc-50/90 dark:bg-[#101012] border-b border-black/5 dark:border-white/5 flex-row items-center justify-between gap-2">
                         <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
                           <GroupIcon
-                            size={12}
+                            size={13}
                             color={group.isUnassigned ? colors.icon : colors.iconStrong}
                             strokeWidth={2}
                           />
                           <Text
                             numberOfLines={1}
-                            className="text-[13px] font-semibold text-zinc-600 dark:text-zinc-300 flex-1"
+                            className="text-[13.5px] font-semibold text-zinc-600 dark:text-zinc-300 flex-1"
                           >
                             {group.label}
                           </Text>
                         </View>
                         <Text
                           style={{ fontVariant: ['tabular-nums'] }}
-                          className="text-[12px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                          className="text-[12.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
                         >
                           {group.items.length}
                         </Text>
@@ -625,28 +776,39 @@ export function TodayScreen() {
                           ? dailyStreakByTaskId.get(task.id) ?? 0
                           : 0;
                       return (
-                        <Pressable
+                        <View
                           key={task.id}
-                          onPress={() => handleToggleTask(task.id)}
-                          className={`py-3 px-4 flex-row items-center justify-between gap-3 ${
+                          className={`flex-row items-center ${
                             idx > 0
                               ? 'border-t border-black/5 dark:border-white/5'
                               : ''
                           }`}
                         >
-                          <View className="flex-row items-center gap-3 flex-1 min-w-0">
+                          <Pressable
+                            onPress={() => handleToggleTask(task.id)}
+                            hitSlop={8}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: isDone }}
+                            accessibilityLabel={`Tandakan ${task.title}`}
+                            className="pl-4 pr-3 py-3.5 justify-center"
+                          >
                             <View
-                              className={`w-[17px] h-[17px] rounded-[5px] border items-center justify-center shrink-0 ${
+                              className={`w-[19px] h-[19px] rounded-[5px] border items-center justify-center shrink-0 ${
                                 isDone
                                   ? 'bg-emerald-500 border-emerald-500'
                                   : 'border-zinc-300 dark:border-zinc-600'
                               }`}
                             >
                               {isDone ? (
-                                <Check size={11} color="#FFFFFF" strokeWidth={2.6} />
+                                <Check size={12} color="#FFFFFF" strokeWidth={2.6} />
                               ) : null}
                             </View>
+                          </Pressable>
 
+                          <Pressable
+                            onPress={() => setSelectedTaskId(task.id)}
+                            className="flex-1 py-3.5 pr-4 pl-0.5 flex-row items-center justify-between gap-3"
+                          >
                             <View className="flex-1 min-w-0">
                               <View className="flex-row items-center gap-1.5 flex-wrap">
                                 <Text
@@ -689,18 +851,18 @@ export function TodayScreen() {
                                 </Text>
                               ) : null}
                             </View>
-                          </View>
 
-                          {task.startTime ? (
-                            <Text
-                              style={{ fontVariant: ['tabular-nums'] }}
-                              className="text-[13.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
-                            >
-                              {task.startTime}
-                              {task.endTime ? ` – ${task.endTime}` : ''}
-                            </Text>
-                          ) : null}
-                        </Pressable>
+                            {task.startTime ? (
+                              <Text
+                                style={{ fontVariant: ['tabular-nums'] }}
+                                className="text-[13.5px] text-zinc-400 dark:text-zinc-500 shrink-0"
+                              >
+                                {task.startTime}
+                                {task.endTime ? ` – ${task.endTime}` : ''}
+                              </Text>
+                            ) : null}
+                          </Pressable>
+                        </View>
                       );
                     })}
                   </View>
@@ -917,9 +1079,9 @@ export function TodayScreen() {
           </View>
         ) : null}
 
-        {/* 4. Pintasan Diari — Compact Neutral Row */}
+        {/* 4. Pintasan Nota — Compact Neutral Row */}
         <Pressable
-          onPress={() => navigation.navigate('Diari')}
+          onPress={() => navigation.navigate('Nota')}
           className="bg-white dark:bg-[#141416] rounded-xl py-3 px-4 border border-zinc-200/90 dark:border-[#242428] flex-row items-center justify-between gap-3"
         >
           <View className="flex-row items-center gap-3 flex-1 min-w-0">
@@ -928,7 +1090,7 @@ export function TodayScreen() {
             </View>
             <View className="flex-1 min-w-0">
               <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-900 dark:text-[#F4F4F5]">
-                Tulis Diari Hari Ini
+                Tulis Nota Hari Ini
               </Text>
             </View>
           </View>
@@ -941,6 +1103,472 @@ export function TodayScreen() {
           </View>
         </Pressable>
       </ScrollView>
+
+      {/* Modal Tapis Folder & Subfolder */}
+      <FormModal
+        visible={folderFilterModalVisible}
+        title="Tapis Folder"
+        onClose={() => setFolderFilterModalVisible(false)}
+        fullHeight={false}
+      >
+        <View className="gap-3">
+          {/* Semua Tugasan */}
+          <Pressable
+            onPress={() => {
+              setSelectedFolderTab('all');
+              setFolderFilterModalVisible(false);
+            }}
+            className={`px-3.5 py-3 rounded-xl border flex-row items-center justify-between gap-3 ${
+              selectedFolderTab === 'all'
+                ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200 dark:border-[#242428]'
+            }`}
+          >
+            <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
+              <Funnel
+                size={15}
+                color={
+                  selectedFolderTab === 'all'
+                    ? isDark
+                      ? '#0A0A0B'
+                      : '#FFFFFF'
+                    : colors.iconStrong
+                }
+                strokeWidth={2}
+              />
+              <Text
+                className={`text-[15px] font-semibold ${
+                  selectedFolderTab === 'all'
+                    ? 'text-white dark:text-[#0A0A0B]'
+                    : 'text-zinc-900 dark:text-[#F4F4F5]'
+                }`}
+              >
+                Semua Tugasan
+              </Text>
+            </View>
+            <View className="flex-row items-center gap-2 shrink-0">
+              <Text
+                style={{ fontVariant: ['tabular-nums'] }}
+                className={`text-[13px] font-medium ${
+                  selectedFolderTab === 'all'
+                    ? 'text-zinc-300 dark:text-zinc-600'
+                    : 'text-zinc-500 dark:text-zinc-400'
+                }`}
+              >
+                {totalRemainingTasks}
+              </Text>
+              {selectedFolderTab === 'all' ? (
+                <Check
+                  size={15}
+                  color={isDark ? '#0A0A0B' : '#FFFFFF'}
+                  strokeWidth={2.5}
+                />
+              ) : null}
+            </View>
+          </Pressable>
+
+          {/* Senarai Folder & Subfolder */}
+          {folderFilterTree.length > 0 ? (
+            <View>
+              <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400 px-0.5 mb-2">
+                Folder & Subfolder
+              </Text>
+              <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl overflow-hidden">
+                {(() => {
+                  const rows: React.ReactNode[] = [];
+                  const renderNode = (node: FolderFilterNode) => {
+                    const isSelected = selectedFolderTab === node.folder.id;
+                    const hasChildren = node.children.length > 0;
+                    const isExpanded = expandedFolderIds.has(node.folder.id);
+                    const isFirst = rows.length === 0;
+
+                    rows.push(
+                      <View
+                        key={node.folder.id}
+                        className={`flex-row items-center ${
+                          !isFirst
+                            ? 'border-t border-black/5 dark:border-white/5'
+                            : ''
+                        } ${
+                          isSelected
+                            ? 'bg-zinc-900 dark:bg-[#F4F4F5]'
+                            : ''
+                        }`}
+                      >
+                        <View
+                          style={{ paddingLeft: 12 + node.depth * 20 }}
+                          className="flex-row items-center flex-1 min-w-0"
+                        >
+                          {hasChildren ? (
+                            <Pressable
+                              onPress={() => toggleFolderExpand(node.folder.id)}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel={
+                                isExpanded
+                                  ? `Tutup subfolder ${node.folder.name}`
+                                  : `Buka subfolder ${node.folder.name}`
+                              }
+                              className="p-1.5 mr-1 rounded-md justify-center items-center"
+                            >
+                              {isExpanded ? (
+                                <ChevronDown
+                                  size={14}
+                                  color={
+                                    isSelected
+                                      ? isDark
+                                        ? '#0A0A0B'
+                                        : '#FFFFFF'
+                                      : colors.icon
+                                  }
+                                  strokeWidth={2}
+                                />
+                              ) : (
+                                <ChevronRight
+                                  size={14}
+                                  color={
+                                    isSelected
+                                      ? isDark
+                                        ? '#0A0A0B'
+                                        : '#FFFFFF'
+                                      : colors.icon
+                                  }
+                                  strokeWidth={2}
+                                />
+                              )}
+                            </Pressable>
+                          ) : (
+                            <View className="w-6 mr-1" />
+                          )}
+
+                          <Pressable
+                            onPress={() => {
+                              setSelectedFolderTab(node.folder.id);
+                              setFolderFilterModalVisible(false);
+                            }}
+                            className="flex-1 py-3 pr-3.5 flex-row items-center justify-between gap-2.5 min-w-0"
+                          >
+                            <View className="flex-row items-center gap-2 flex-1 min-w-0">
+                              <Folder
+                                size={15}
+                                color={
+                                  isSelected
+                                    ? isDark
+                                      ? '#0A0A0B'
+                                      : '#FFFFFF'
+                                    : node.totalCount > 0
+                                    ? colors.iconStrong
+                                    : colors.icon
+                                }
+                                strokeWidth={1.9}
+                              />
+                              <Text
+                                numberOfLines={1}
+                                className={`text-[15px] flex-1 ${
+                                  isSelected
+                                    ? 'font-semibold text-white dark:text-[#0A0A0B]'
+                                    : node.totalCount > 0
+                                    ? 'font-medium text-zinc-900 dark:text-[#F4F4F5]'
+                                    : 'font-normal text-zinc-400 dark:text-zinc-500'
+                                }`}
+                              >
+                                {node.folder.name}
+                              </Text>
+                            </View>
+
+                            <View className="flex-row items-center gap-2 shrink-0">
+                              <Text
+                                style={{ fontVariant: ['tabular-nums'] }}
+                                className={`text-[13px] ${
+                                  isSelected
+                                    ? 'text-zinc-300 dark:text-zinc-600 font-medium'
+                                    : node.totalCount > 0
+                                    ? 'text-zinc-500 dark:text-zinc-400 font-medium'
+                                    : 'text-zinc-400 dark:text-zinc-600'
+                                }`}
+                              >
+                                {node.totalCount}
+                              </Text>
+                              {isSelected ? (
+                                <Check
+                                  size={15}
+                                  color={isDark ? '#0A0A0B' : '#FFFFFF'}
+                                  strokeWidth={2.5}
+                                />
+                              ) : null}
+                            </View>
+                          </Pressable>
+                        </View>
+                      </View>
+                    );
+
+                    if (hasChildren && isExpanded) {
+                      for (const child of node.children) {
+                        renderNode(child);
+                      }
+                    }
+                  };
+
+                  for (const rootNode of folderFilterTree) {
+                    renderNode(rootNode);
+                  }
+                  return rows;
+                })()}
+              </View>
+            </View>
+          ) : null}
+
+          {/* Tanpa Folder */}
+          {unassignedRemainingCount > 0 ? (
+            <Pressable
+              onPress={() => {
+                setSelectedFolderTab(UNASSIGNED_FOLDER_KEY);
+                setFolderFilterModalVisible(false);
+              }}
+              className={`px-3.5 py-3 rounded-xl border flex-row items-center justify-between gap-3 ${
+                selectedFolderTab === UNASSIGNED_FOLDER_KEY
+                  ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                  : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200 dark:border-[#242428]'
+              }`}
+            >
+              <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
+                <Inbox
+                  size={15}
+                  color={
+                    selectedFolderTab === UNASSIGNED_FOLDER_KEY
+                      ? isDark
+                        ? '#0A0A0B'
+                        : '#FFFFFF'
+                      : colors.icon
+                  }
+                  strokeWidth={2}
+                />
+                <Text
+                  className={`text-[15px] font-medium ${
+                    selectedFolderTab === UNASSIGNED_FOLDER_KEY
+                      ? 'text-white dark:text-[#0A0A0B] font-semibold'
+                      : 'text-zinc-900 dark:text-[#F4F4F5]'
+                  }`}
+                >
+                  Tanpa Folder
+                </Text>
+              </View>
+              <View className="flex-row items-center gap-2 shrink-0">
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className={`text-[13px] font-medium ${
+                    selectedFolderTab === UNASSIGNED_FOLDER_KEY
+                      ? 'text-zinc-300 dark:text-zinc-600'
+                      : 'text-zinc-500 dark:text-zinc-400'
+                  }`}
+                >
+                  {unassignedRemainingCount}
+                </Text>
+                {selectedFolderTab === UNASSIGNED_FOLDER_KEY ? (
+                  <Check
+                    size={15}
+                    color={isDark ? '#0A0A0B' : '#FFFFFF'}
+                    strokeWidth={2.5}
+                  />
+                ) : null}
+              </View>
+            </Pressable>
+          ) : null}
+        </View>
+      </FormModal>
+
+      {/* Modal Butiran Tugasan */}
+      <FormModal
+        visible={Boolean(selectedTask)}
+        title="Butiran Tugasan"
+        onClose={() => setSelectedTaskId(null)}
+      >
+        {selectedTask ? (() => {
+          const isDone = completedIds.has(selectedTask.id);
+          const streak =
+            selectedTask.recurrenceType === 'daily'
+              ? dailyStreakByTaskId.get(selectedTask.id) ?? 0
+              : 0;
+          const folderLabel =
+            selectedTask.folderId && folderMap.has(selectedTask.folderId)
+              ? getFolderPath(selectedTask.folderId)
+              : 'Tanpa Folder';
+          const FolderIcon =
+            selectedTask.folderId && folderMap.has(selectedTask.folderId)
+              ? Folder
+              : Inbox;
+
+          return (
+            <View className="gap-4">
+              {/* Status & Badges */}
+              <View className="flex-row items-center gap-2 flex-wrap">
+                <View
+                  className={`px-2.5 py-1 rounded-md border flex-row items-center gap-1.5 ${
+                    isDone
+                      ? 'bg-emerald-500/10 border-emerald-500/30'
+                      : 'bg-zinc-100 dark:bg-[#1C1C1F] border-zinc-200/80 dark:border-[#2A2A30]'
+                  }`}
+                >
+                  <View
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isDone ? 'bg-emerald-500' : 'bg-amber-500'
+                    }`}
+                  />
+                  <Text
+                    className={`text-[13px] font-semibold ${
+                      isDone
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-zinc-600 dark:text-zinc-300'
+                    }`}
+                  >
+                    {isDone ? 'Selesai Hari Ini' : 'Belum Selesai'}
+                  </Text>
+                </View>
+
+                <View className="px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A30]">
+                  <Text className="text-[13px] font-medium text-zinc-600 dark:text-zinc-300">
+                    {RECURRENCE_SHORT_LABEL[selectedTask.recurrenceType]}
+                  </Text>
+                </View>
+
+                {streak > 0 ? (
+                  <View className="flex-row items-center gap-1 px-2.5 py-1 rounded-md bg-orange-500/10 border border-orange-500/25">
+                    <Flame size={12} color="#F97316" strokeWidth={2.2} />
+                    <Text
+                      style={{ fontVariant: ['tabular-nums'] }}
+                      className="text-[13px] font-semibold text-orange-600 dark:text-orange-400"
+                    >
+                      {streak} hari
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {/* Nama Tugasan */}
+              <View>
+                <Text className="text-[13.5px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                  Nama Tugasan
+                </Text>
+                <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3.5 py-3">
+                  <Text className="text-[16px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+                    {selectedTask.title}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Penerangan */}
+              <View>
+                <Text className="text-[13.5px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                  Penerangan
+                </Text>
+                <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3.5 py-3 min-h-[64px]">
+                  <Text
+                    className={`text-[15px] leading-6 ${
+                      selectedTask.description
+                        ? 'text-zinc-800 dark:text-zinc-200'
+                        : 'text-zinc-400 dark:text-zinc-500 italic'
+                    }`}
+                  >
+                    {selectedTask.description || 'Tiada penerangan'}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Maklumat Folder, Kekerapan & Masa */}
+              <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl overflow-hidden">
+                <View className="px-3.5 py-3 flex-row items-center justify-between gap-3">
+                  <View className="flex-row items-center gap-2 shrink-0">
+                    <FolderIcon size={15} color={colors.icon} strokeWidth={1.8} />
+                    <Text className="text-[14px] text-zinc-500 dark:text-zinc-400">
+                      Folder
+                    </Text>
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    className="text-[14.5px] font-medium text-zinc-900 dark:text-[#F4F4F5] flex-1 text-right"
+                  >
+                    {folderLabel}
+                  </Text>
+                </View>
+
+                <View className="px-3.5 py-3 border-t border-black/5 dark:border-white/5 flex-row items-center justify-between gap-3">
+                  <View className="flex-row items-center gap-2 shrink-0">
+                    <Repeat size={15} color={colors.icon} strokeWidth={1.8} />
+                    <Text className="text-[14px] text-zinc-500 dark:text-zinc-400">
+                      Kekerapan
+                    </Text>
+                  </View>
+                  <Text className="text-[14.5px] font-medium text-zinc-900 dark:text-[#F4F4F5] flex-1 text-right">
+                    {getTaskRecurrenceDetail(selectedTask)}
+                  </Text>
+                </View>
+
+                <View className="px-3.5 py-3 border-t border-black/5 dark:border-white/5 flex-row items-center justify-between gap-3">
+                  <View className="flex-row items-center gap-2 shrink-0">
+                    <Clock size={15} color={colors.icon} strokeWidth={1.8} />
+                    <Text className="text-[14px] text-zinc-500 dark:text-zinc-400">
+                      Masa
+                    </Text>
+                  </View>
+                  <Text
+                    style={{ fontVariant: ['tabular-nums'] }}
+                    className={`text-[14.5px] font-medium text-right ${
+                      selectedTask.startTime
+                        ? 'text-zinc-900 dark:text-[#F4F4F5]'
+                        : 'text-zinc-400 dark:text-zinc-500'
+                    }`}
+                  >
+                    {selectedTask.startTime
+                      ? `${selectedTask.startTime}${
+                          selectedTask.endTime ? ` – ${selectedTask.endTime}` : ''
+                        }`
+                      : 'Tiada masa ditetapkan'}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Daily Task Heatmap */}
+              {selectedTask.recurrenceType === 'daily' ? (
+                <DailyTaskHeatmap
+                  taskId={selectedTask.id}
+                  completions={allCompletions}
+                />
+              ) : null}
+
+              {/* Action Button */}
+              <Pressable
+                onPress={() => {
+                  const wasDone = completedIds.has(selectedTask.id);
+                  handleToggleTask(selectedTask.id);
+                  if (!wasDone) {
+                    setSelectedTaskId(null);
+                  }
+                }}
+                className={`rounded-lg py-3 flex-row items-center justify-center gap-2 ${
+                  isDone
+                    ? 'bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200 dark:border-[#2A2A30]'
+                    : 'bg-zinc-900 dark:bg-[#F4F4F5]'
+                }`}
+              >
+                <Check
+                  size={16}
+                  color={isDone ? colors.iconStrong : colors.background}
+                  strokeWidth={2.4}
+                />
+                <Text
+                  className={`font-semibold text-[15.5px] ${
+                    isDone
+                      ? 'text-zinc-800 dark:text-zinc-200'
+                      : 'text-white dark:text-[#0A0A0B]'
+                  }`}
+                >
+                  {isDone ? 'Tandakan Belum Selesai' : 'Tandakan Selesai'}
+                </Text>
+              </Pressable>
+            </View>
+          );
+        })() : null}
+      </FormModal>
     </SafeAreaView>
   );
 }

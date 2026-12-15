@@ -182,6 +182,7 @@ export function TasksScreen() {
   const [folderModalVisible, setFolderModalVisible] = useState(false);
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
   const [folderName, setFolderName] = useState('');
+  const [initialFolderName, setInitialFolderName] = useState('');
 
   // Delete Confirmation State
   const [pendingDelete, setPendingDelete] = useState<{
@@ -201,6 +202,41 @@ export function TasksScreen() {
   const [monthlyDays, setMonthlyDays] = useState<number[]>([new Date().getDate()]);
   const [startTime, setStartTime] = useState('08:00');
   const [endTime, setEndTime] = useState('09:00');
+  const [initialTaskForm, setInitialTaskForm] = useState('');
+
+  const serializeTaskForm = (
+    t: string,
+    desc: string,
+    rec: RecurrenceType,
+    days: number[],
+    mDays: number[],
+    st: string,
+    et: string
+  ) =>
+    JSON.stringify({
+      t,
+      desc,
+      rec,
+      days: rec === 'weekly' ? [...days].sort((a, b) => a - b) : [],
+      mDays: rec === 'monthly' ? [...mDays].sort((a, b) => a - b) : [],
+      st,
+      et,
+    });
+
+  const hasUnsavedFolderChanges =
+    folderModalVisible && folderName !== initialFolderName;
+
+  const hasUnsavedTaskChanges =
+    taskModalVisible &&
+    serializeTaskForm(
+      title,
+      description,
+      recurrence,
+      daysOfWeek,
+      monthlyDays,
+      startTime,
+      endTime
+    ) !== initialTaskForm;
 
   const folderMap = useMemo(() => {
     const map = new Map<string, TaskFolder>();
@@ -306,6 +342,7 @@ export function TasksScreen() {
   const openCreateFolderModal = () => {
     setEditingFolderId(null);
     setFolderName('');
+    setInitialFolderName('');
     setFolderModalVisible(true);
   };
 
@@ -313,6 +350,7 @@ export function TasksScreen() {
     if (!currentFolder) return;
     setEditingFolderId(currentFolder.id);
     setFolderName(currentFolder.name);
+    setInitialFolderName(currentFolder.name);
     setFolderModalVisible(true);
   };
 
@@ -342,36 +380,55 @@ export function TasksScreen() {
   };
 
   const openCreateTaskModal = () => {
+    const defaultDays = [1, 4];
+    const defaultMonthDays = [new Date().getDate()];
     setEditingTaskId(null);
     setEditingTaskFolderId(currentFolderId);
     setTitle('');
     setDescription('');
     setRecurrence('once');
-    setDaysOfWeek([1, 4]);
-    setMonthlyDays([new Date().getDate()]);
+    setDaysOfWeek(defaultDays);
+    setMonthlyDays(defaultMonthDays);
     setStartTime('08:00');
     setEndTime('09:00');
+    setInitialTaskForm(
+      serializeTaskForm('', '', 'once', defaultDays, defaultMonthDays, '08:00', '09:00')
+    );
     setTaskModalVisible(true);
   };
 
   const openEditTaskModal = (task: Task) => {
+    const initDesc = task.description ?? '';
+    const initDays =
+      task.recurrenceType === 'weekly' && task.daysOfWeek.length > 0
+        ? task.daysOfWeek
+        : [1, 4];
+    const initMonthDays =
+      task.recurrenceType === 'monthly' && task.daysOfWeek.length > 0
+        ? task.daysOfWeek
+        : [new Date().getDate()];
+    const initStart = task.startTime ?? '';
+    const initEnd = task.endTime ?? '';
     setEditingTaskId(task.id);
     setEditingTaskFolderId(task.folderId ?? null);
     setTitle(task.title);
-    setDescription(task.description ?? '');
+    setDescription(initDesc);
     setRecurrence(task.recurrenceType);
-    setDaysOfWeek(
-      task.recurrenceType === 'weekly' && task.daysOfWeek.length > 0
-        ? task.daysOfWeek
-        : [1, 4]
+    setDaysOfWeek(initDays);
+    setMonthlyDays(initMonthDays);
+    setStartTime(initStart);
+    setEndTime(initEnd);
+    setInitialTaskForm(
+      serializeTaskForm(
+        task.title,
+        initDesc,
+        task.recurrenceType,
+        initDays,
+        initMonthDays,
+        initStart,
+        initEnd
+      )
     );
-    setMonthlyDays(
-      task.recurrenceType === 'monthly' && task.daysOfWeek.length > 0
-        ? task.daysOfWeek
-        : [new Date().getDate()]
-    );
-    setStartTime(task.startTime ?? '');
-    setEndTime(task.endTime ?? '');
     setTaskModalVisible(true);
   };
 
@@ -1951,6 +2008,7 @@ export function TasksScreen() {
             : 'Folder Baru'
         }
         onClose={() => setFolderModalVisible(false)}
+        onSave={handleSaveFolder}
         onDelete={
           editingFolderId
             ? () =>
@@ -1963,6 +2021,7 @@ export function TasksScreen() {
         }
         deleteLabel="Padam Folder"
         scrollable={false}
+        hasUnsavedChanges={hasUnsavedFolderChanges}
       >
             <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
               Nama Folder
@@ -1974,15 +2033,6 @@ export function TasksScreen() {
               placeholder="Cth: Rumah, Kerja, Dapur, Projek A"
               className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-5"
             />
-
-            <Pressable
-              onPress={handleSaveFolder}
-              className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-            >
-              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
-                Simpan
-              </Text>
-            </Pressable>
       </FormModal>
 
       {/* Modal Tambah / Kemas Kini Tugasan */}
@@ -1990,6 +2040,7 @@ export function TasksScreen() {
         visible={taskModalVisible}
         title={editingTaskId ? 'Kemas Kini Tugasan' : 'Tugasan Baru'}
         onClose={() => setTaskModalVisible(false)}
+        onSave={handleSaveTask}
         onDelete={
           editingTaskId
             ? () =>
@@ -2001,6 +2052,7 @@ export function TasksScreen() {
             : undefined
         }
         deleteLabel="Padam Tugasan"
+        hasUnsavedChanges={hasUnsavedTaskChanges}
       >
             <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
               Nama Tugasan
@@ -2160,15 +2212,6 @@ export function TasksScreen() {
                 completions={allCompletions}
               />
             ) : null}
-
-            <Pressable
-              onPress={handleSaveTask}
-              className="bg-zinc-900 dark:bg-[#F4F4F5] rounded-lg py-3 items-center"
-            >
-              <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
-                Simpan
-              </Text>
-            </Pressable>
       </FormModal>
 
       <ConfirmDeleteModal

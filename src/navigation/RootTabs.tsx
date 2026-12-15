@@ -40,7 +40,7 @@ export type RootTabParamList = {
         debtTab?: 'memberi' | 'berhutang';
       }
     | undefined;
-  Diari: undefined;
+  Nota: undefined;
 };
 
 const Tab = createBottomTabNavigator<RootTabParamList>();
@@ -749,7 +749,7 @@ export function RootTabs() {
         }}
       />
       <Tab.Screen
-        name="Diari"
+        name="Nota"
         component={DiaryScreen}
         options={{
           tabBarIcon: ({ focused, color, size }) => (

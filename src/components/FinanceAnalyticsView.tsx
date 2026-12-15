@@ -1,14 +1,29 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Share, Text, View } from 'react-native';
 import Svg, { Circle, Line, Rect, Text as SvgText } from 'react-native-svg';
-import { PieChart } from 'lucide-react-native';
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileSpreadsheet,
+  PieChart,
+} from 'lucide-react-native';
+import { DatePickerField } from './DatePickerField';
+import { FormModal } from './FormModal';
 import { MonthYearSelector } from './MonthYearSelector';
 import type { Debt, Expense, Income, Subscription } from '../types/models';
+import {
+  buildFinanceCsv,
+  buildFinanceExcelXml,
+  filterFinanceForExport,
+  type ExportPeriodType,
+  type FinanceExportPeriod,
+} from '../utils/financeExcelExport';
 import {
   formatCurrency,
   getActiveSubscriptionsForMonth,
   normalizeMonthlyAmount,
 } from '../utils/formatters';
+import { getLocalDateString } from '../utils/id';
 import { useThemeColors } from '../theme/useTheme';
 
 const MONTH_FULL_NAMES = [
@@ -77,6 +92,124 @@ export function FinanceAnalyticsView({
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [viewMonth, setViewMonth] = useState(now.getMonth()); // 0..11
   const [donutScope, setDonutScope] = useState<DonutScope>('combined');
+
+  // --- Export Excel Modal State ---
+  const [exportModalVisible, setExportModalVisible] = useState(false);
+  const [exportPeriodType, setExportPeriodType] =
+    useState<ExportPeriodType>('months');
+  const [exportYear, setExportYear] = useState(now.getFullYear());
+  const [exportMonths, setExportMonths] = useState<number[]>([now.getMonth()]);
+  const [exportQuarter, setExportQuarter] = useState<1 | 2 | 3 | 4>(
+    (Math.floor(now.getMonth() / 3) + 1) as 1 | 2 | 3 | 4
+  );
+  const [exportCustomStart, setExportCustomStart] = useState(
+    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+  );
+  const [exportCustomEnd, setExportCustomEnd] = useState(getLocalDateString());
+  const [exportStatus, setExportStatus] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const openExportModal = () => {
+    setExportYear(viewYear);
+    setExportMonths([viewMonth]);
+    setExportQuarter((Math.floor(viewMonth / 3) + 1) as 1 | 2 | 3 | 4);
+    const monthStartIso = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-01`;
+    const lastDay = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const monthEndIso = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(
+      lastDay
+    ).padStart(2, '0')}`;
+    setExportCustomStart(monthStartIso);
+    setExportCustomEnd(monthEndIso);
+    setExportStatus(null);
+    setExportModalVisible(true);
+  };
+
+  const toggleExportMonth = (monthIdx: number) => {
+    setExportMonths((prev) => {
+      if (prev.includes(monthIdx)) {
+        return prev.length > 1 ? prev.filter((m) => m !== monthIdx) : prev;
+      }
+      return [...prev, monthIdx].sort((a, b) => a - b);
+    });
+  };
+
+  const exportPeriod = useMemo<FinanceExportPeriod>(() => {
+    if (exportPeriodType === 'months') {
+      return { type: 'months', year: exportYear, months: exportMonths };
+    }
+    if (exportPeriodType === 'quarter') {
+      return { type: 'quarter', year: exportYear, quarter: exportQuarter };
+    }
+    if (exportPeriodType === 'year') {
+      return { type: 'year', year: exportYear };
+    }
+    if (exportPeriodType === 'custom') {
+      return {
+        type: 'custom',
+        startDate: exportCustomStart || getLocalDateString(),
+        endDate: exportCustomEnd || getLocalDateString(),
+      };
+    }
+    return { type: 'all' };
+  }, [
+    exportPeriodType,
+    exportYear,
+    exportMonths,
+    exportQuarter,
+    exportCustomStart,
+    exportCustomEnd,
+  ]);
+
+  const exportPreviewReport = useMemo(
+    () =>
+      filterFinanceForExport(
+        { incomes, subscriptions, expenses, debts },
+        exportPeriod
+      ),
+    [incomes, subscriptions, expenses, debts, exportPeriod]
+  );
+
+  const handleExportExcel = async () => {
+    setExportStatus(null);
+    try {
+      const report = exportPreviewReport;
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const xml = buildFinanceExcelXml(report);
+        const blob = new Blob([xml], {
+          type: 'application/vnd.ms-excel;charset=utf-8',
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = report.fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        setExportStatus({
+          type: 'success',
+          text: `Berjaya dimuat turun: ${report.fileName}`,
+        });
+      } else {
+        const csv = buildFinanceCsv(report);
+        await Share.share({
+          title: report.fileName.replace(/\.xls$/, '.csv'),
+          message: csv,
+        });
+        setExportStatus({
+          type: 'success',
+          text: 'Laporan kewangan berjaya dieksport.',
+        });
+      }
+    } catch {
+      setExportStatus({
+        type: 'error',
+        text: 'Gagal mengeksport laporan. Sila cuba semula.',
+      });
+    }
+  };
 
   const handleChangeMonthYear = (nextYear: number, nextMonth: number) => {
     setViewYear(nextYear);
@@ -608,6 +741,309 @@ export function FinanceAnalyticsView({
           </Text>
         </View>
       </View>
+
+      {/* 6. Export Laporan Excel Button (Bottom) */}
+      <Pressable
+        onPress={openExportModal}
+        accessibilityRole="button"
+        accessibilityLabel="Export laporan kewangan ke Excel"
+        className="py-3.5 px-4 rounded-xl bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] flex-row items-center justify-center gap-2"
+      >
+        <FileSpreadsheet size={17} color="#10B981" strokeWidth={2} />
+        <Text className="text-[15px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
+          Export Laporan Excel
+        </Text>
+      </Pressable>
+
+      {/* 7. Modal Export Laporan Excel */}
+      <FormModal
+        visible={exportModalVisible}
+        title="Export Laporan Excel"
+        onClose={() => setExportModalVisible(false)}
+        onSave={() => void handleExportExcel()}
+        saveLabel={
+          Platform.OS === 'web'
+            ? 'Muat Turun Excel (.xls)'
+            : 'Kongsi Laporan (.csv)'
+        }
+      >
+        <View className="gap-4 mb-4">
+          {/* Period Type Selector */}
+          <View>
+            <Text className="text-[13.5px] font-medium text-zinc-500 dark:text-zinc-400 mb-2">
+              Pilih Tempoh Laporan
+            </Text>
+            <View className="flex-row flex-wrap gap-1.5">
+              {(
+                [
+                  { key: 'months', label: 'Bulanan' },
+                  { key: 'quarter', label: 'Suku Tahun' },
+                  { key: 'year', label: 'Tahunan' },
+                  { key: 'all', label: 'Semua' },
+                  { key: 'custom', label: 'Lain-lain' },
+                ] as { key: ExportPeriodType; label: string }[]
+              ).map((opt) => {
+                const active = exportPeriodType === opt.key;
+                return (
+                  <Pressable
+                    key={opt.key}
+                    onPress={() => {
+                      setExportPeriodType(opt.key);
+                      setExportStatus(null);
+                    }}
+                    className={`px-3 py-2 rounded-lg border ${
+                      active
+                        ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                        : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200 dark:border-[#242428]'
+                    }`}
+                  >
+                    <Text
+                      className={`text-[13.5px] font-semibold ${
+                        active
+                          ? 'text-white dark:text-[#0A0A0B]'
+                          : 'text-zinc-600 dark:text-zinc-300'
+                      }`}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Year Stepper (for Bulanan, Suku Tahun, Tahunan) */}
+          {exportPeriodType === 'months' ||
+          exportPeriodType === 'quarter' ||
+          exportPeriodType === 'year' ? (
+            <View className="flex-row items-center justify-between bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl px-3 py-2">
+              <Pressable
+                onPress={() => setExportYear((y) => y - 1)}
+                hitSlop={8}
+                className="w-8 h-8 rounded-lg bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-[#2A2A30] items-center justify-center"
+              >
+                <ChevronLeft size={15} color={colors.iconStrong} />
+              </Pressable>
+              <Text
+                style={{ fontVariant: ['tabular-nums'] }}
+                className="text-[16px] font-semibold text-zinc-900 dark:text-[#F4F4F5]"
+              >
+                {exportYear}
+              </Text>
+              <Pressable
+                onPress={() => setExportYear((y) => y + 1)}
+                hitSlop={8}
+                className="w-8 h-8 rounded-lg bg-white dark:bg-[#18181C] border border-zinc-200 dark:border-[#2A2A30] items-center justify-center"
+              >
+                <ChevronRight size={15} color={colors.iconStrong} />
+              </Pressable>
+            </View>
+          ) : null}
+
+          {/* Bulanan: Multi-select months grid */}
+          {exportPeriodType === 'months' ? (
+            <View>
+              <View className="flex-row items-center justify-between mb-2">
+                <Text className="text-[13.5px] font-medium text-zinc-500 dark:text-zinc-400">
+                  Pilih Bulan (boleh pilih lebih dari satu)
+                </Text>
+                <Pressable
+                  onPress={() =>
+                    setExportMonths((prev) =>
+                      prev.length === 12
+                        ? [viewMonth]
+                        : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+                    )
+                  }
+                >
+                  <Text className="text-[12.5px] font-semibold text-zinc-600 dark:text-zinc-300">
+                    {exportMonths.length === 12 ? 'Reset' : 'Semua Bulan'}
+                  </Text>
+                </Pressable>
+              </View>
+              <View className="flex-row flex-wrap gap-1.5">
+                {MONTH_SHORT_NAMES.map((label, mIdx) => {
+                  const selected = exportMonths.includes(mIdx);
+                  return (
+                    <Pressable
+                      key={label}
+                      onPress={() => toggleExportMonth(mIdx)}
+                      style={{ width: '23.5%' }}
+                      className={`py-2 rounded-lg border items-center ${
+                        selected
+                          ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                          : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200 dark:border-[#242428]'
+                      }`}
+                    >
+                      <Text
+                        className={`text-[13.5px] font-medium ${
+                          selected
+                            ? 'text-white dark:text-[#0A0A0B] font-semibold'
+                            : 'text-zinc-700 dark:text-zinc-300'
+                        }`}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
+          {/* Suku Tahun: Q1 - Q4 selector */}
+          {exportPeriodType === 'quarter' ? (
+            <View className="flex-row flex-wrap gap-2">
+              {(
+                [
+                  { q: 1, title: 'Q1', range: 'Jan – Mac' },
+                  { q: 2, title: 'Q2', range: 'Apr – Jun' },
+                  { q: 3, title: 'Q3', range: 'Jul – Sep' },
+                  { q: 4, title: 'Q4', range: 'Okt – Dis' },
+                ] as { q: 1 | 2 | 3 | 4; title: string; range: string }[]
+              ).map((item) => {
+                const active = exportQuarter === item.q;
+                return (
+                  <Pressable
+                    key={item.q}
+                    onPress={() => setExportQuarter(item.q)}
+                    style={{ width: '48.5%' }}
+                    className={`px-3.5 py-2.5 rounded-xl border ${
+                      active
+                        ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                        : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200 dark:border-[#242428]'
+                    }`}
+                  >
+                    <Text
+                      className={`text-[15px] font-semibold ${
+                        active
+                          ? 'text-white dark:text-[#0A0A0B]'
+                          : 'text-zinc-900 dark:text-[#F4F4F5]'
+                      }`}
+                    >
+                      {item.title}
+                    </Text>
+                    <Text
+                      className={`text-[12.5px] mt-0.5 ${
+                        active
+                          ? 'text-zinc-300 dark:text-zinc-600'
+                          : 'text-zinc-500 dark:text-zinc-400'
+                      }`}
+                    >
+                      {item.range}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+
+          {/* Lain-lain: Custom Date Range */}
+          {exportPeriodType === 'custom' ? (
+            <View className="flex-row gap-3">
+              <View className="flex-1">
+                <DatePickerField
+                  label="Tarikh Mula"
+                  value={exportCustomStart}
+                  onChange={setExportCustomStart}
+                />
+              </View>
+              <View className="flex-1">
+                <DatePickerField
+                  label="Tarikh Tamat"
+                  value={exportCustomEnd}
+                  onChange={setExportCustomEnd}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {/* Live Report Preview Box */}
+          <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl p-3.5 gap-2.5">
+            <View className="flex-row items-center justify-between gap-2">
+              <Text className="text-[13px] font-semibold text-zinc-700 dark:text-zinc-300">
+                Pratonton Laporan
+              </Text>
+              <Text
+                numberOfLines={1}
+                className="text-[12.5px] text-zinc-500 dark:text-zinc-400 flex-1 text-right"
+              >
+                {exportPreviewReport.periodLabel}
+              </Text>
+            </View>
+
+            <View className="flex-row gap-2 pt-1">
+              <View className="flex-1">
+                <Text className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
+                  Pendapatan
+                </Text>
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className="text-[13.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+                >
+                  {formatCurrency(exportPreviewReport.totals.incomeTotal)}
+                </Text>
+              </View>
+              <View className="flex-1">
+                <Text className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
+                  Pengeluaran
+                </Text>
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className="text-[13.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+                >
+                  {formatCurrency(exportPreviewReport.totals.outflowTotal)}
+                </Text>
+              </View>
+              <View className="flex-1 items-end">
+                <Text className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
+                  Baki Bersih
+                </Text>
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className={`text-[13.5px] font-semibold mt-0.5 ${
+                    exportPreviewReport.totals.netBalance >= 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  {formatCurrency(exportPreviewReport.totals.netBalance)}
+                </Text>
+              </View>
+            </View>
+
+            <Text
+              style={{ fontVariant: ['tabular-nums'] }}
+              className="text-[12px] text-zinc-500 dark:text-zinc-400 pt-2 border-t border-black/5 dark:border-white/5"
+            >
+              {exportPreviewReport.incomes.length} pendapatan ·{' '}
+              {exportPreviewReport.subscriptions.length} komitmen ·{' '}
+              {exportPreviewReport.expenses.length} perbelanjaan ·{' '}
+              {exportPreviewReport.debts.length} hutang
+            </Text>
+          </View>
+
+          {exportStatus ? (
+            <View
+              className={`px-3.5 py-2.5 rounded-xl border ${
+                exportStatus.type === 'success'
+                  ? 'bg-emerald-500/10 border-emerald-500/30'
+                  : 'bg-red-500/10 border-red-500/30'
+              }`}
+            >
+              <Text
+                className={`text-[13px] font-medium ${
+                  exportStatus.type === 'success'
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {exportStatus.text}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </FormModal>
     </View>
   );
 }
