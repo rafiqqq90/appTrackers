@@ -7,21 +7,21 @@ import { getLocalDateString } from '../utils/id';
 import { useThemeColors } from '../theme/useTheme';
 
 const MONTH_NAMES = [
-  'Januari',
-  'Februari',
-  'Mac',
+  'January',
+  'February',
+  'March',
   'April',
-  'Mei',
-  'Jun',
-  'Julai',
-  'Ogos',
+  'May',
+  'June',
+  'July',
+  'August',
   'September',
-  'Oktober',
+  'October',
   'November',
-  'Disember',
+  'December',
 ];
 
-const WEEKDAY_HEADERS = ['Isn', 'Sel', 'Rab', 'Kha', 'Jum', 'Sab', 'Aha'];
+const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export interface DateRange {
   /** ISO date string YYYY-MM-DD */
@@ -68,7 +68,7 @@ export function DateRangePickerField({
   onChange,
   onClear,
   label,
-  placeholder = 'Pilih Tarikh',
+  placeholder = 'Select Date',
   compact = false,
   clearLabel,
 }: DateRangePickerFieldProps) {
@@ -235,7 +235,7 @@ export function DateRangePickerField({
 
       <FormModal
         visible={open}
-        title="Pilih Tarikh"
+        title="Select Date Range"
         onClose={() => setOpen(false)}
         fullHeight={false}
         scrollable={false}
@@ -245,7 +245,7 @@ export function DateRangePickerField({
             <View className="flex-row items-center gap-2 mb-3">
               <View className="flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428]">
                 <Text className="text-[12px] font-medium text-zinc-400 dark:text-zinc-500">
-                  Mula
+                  Start
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -263,7 +263,7 @@ export function DateRangePickerField({
 
               <View className="flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428]">
                 <Text className="text-[12px] font-medium text-zinc-400 dark:text-zinc-500">
-                  Tamat
+                  End
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -285,7 +285,7 @@ export function DateRangePickerField({
                 className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]"
               >
                 <Text className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-                  Hari Ini
+                  Today
                 </Text>
               </Pressable>
               <Pressable
@@ -293,7 +293,7 @@ export function DateRangePickerField({
                 className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]"
               >
                 <Text className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-                  7 Hari
+                  7 Days
                 </Text>
               </Pressable>
               <Pressable
@@ -301,7 +301,7 @@ export function DateRangePickerField({
                 className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]"
               >
                 <Text className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-                  Bulan Ini
+                  This Month
                 </Text>
               </Pressable>
             </View>
@@ -426,7 +426,7 @@ export function DateRangePickerField({
                     className="px-2.5 py-1.5 rounded-lg bg-red-500/10"
                   >
                     <Text className="text-[14px] font-medium text-red-600 dark:text-red-400">
-                      {clearLabel ?? (compact ? 'Semua Tarikh' : 'Kosongkan')}
+                      {clearLabel ?? (compact ? 'All Dates' : 'Clear')}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -438,7 +438,7 @@ export function DateRangePickerField({
                   className="px-2.5 py-1.5 rounded-lg"
                 >
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                    Batal
+                    Cancel
                   </Text>
                 </Pressable>
 
@@ -458,7 +458,7 @@ export function DateRangePickerField({
                         : 'text-zinc-400 dark:text-zinc-500'
                     }`}
                   >
-                    Guna
+                    Apply
                   </Text>
                 </Pressable>
               </View>

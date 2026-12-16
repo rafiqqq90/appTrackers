@@ -125,13 +125,13 @@ export async function signInWithGoogleDrive(
           reject(
             new Error(
               response.error_description ||
-                `Log masuk Google dibatalkan (${response.error}).`
+                `Google sign-in cancelled (${response.error}).`
             )
           );
           return;
         }
         if (!response?.access_token) {
-          reject(new Error('Tiada token akses diterima daripada Google.'));
+          reject(new Error('No access token received from Google.'));
           return;
         }
         resolve({
@@ -140,7 +140,7 @@ export async function signInWithGoogleDrive(
         });
       },
       error_callback: () => {
-        reject(new Error('Tetingkap log masuk Google ditutup sebelum selesai.'));
+        reject(new Error('Google sign-in window was closed before completing.'));
       },
     });
 

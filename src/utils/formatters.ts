@@ -2,17 +2,17 @@ import type { BillingCycle, Subscription, Task, TaskCompletion } from '../types/
 import { getIsoWeekday, getLocalDateString } from './id';
 
 const DAY_LABELS: Record<number, string> = {
-  1: 'Isn',
-  2: 'Sel',
-  3: 'Rab',
-  4: 'Kha',
-  5: 'Jum',
-  6: 'Sab',
-  7: 'Aha',
+  1: 'Mon',
+  2: 'Tue',
+  3: 'Wed',
+  4: 'Thu',
+  5: 'Fri',
+  6: 'Sat',
+  7: 'Sun',
 };
 
 export function formatDaysOfWeek(days: number[]): string {
-  if (!days.length) return 'Setiap hari';
+  if (!days.length) return 'Every day';
   return days
     .slice()
     .sort((a, b) => a - b)
@@ -21,9 +21,9 @@ export function formatDaysOfWeek(days: number[]): string {
 }
 
 export function formatMonthlyDays(days: number[]): string {
-  if (!days.length) return 'Bulanan';
+  if (!days.length) return 'Monthly';
   const sorted = days.slice().sort((a, b) => a - b);
-  return `Setiap ${sorted.map((d) => `${d}hb`).join(', ')}`;
+  return `Every ${sorted.map((d) => `${d}th`).join(', ')}`;
 }
 
 export function isTaskScheduledForDate(task: Task, date: Date = new Date()): boolean {

@@ -23,25 +23,26 @@ import {
   getActiveSubscriptionsForMonth,
   normalizeMonthlyAmount,
 } from '../utils/formatters';
+import { useLanguage } from '../i18n/useLanguage';
 import { getLocalDateString } from '../utils/id';
 import { useThemeColors } from '../theme/useTheme';
 
-const MONTH_FULL_NAMES = [
-  'Januari',
-  'Februari',
-  'Mac',
-  'April',
-  'Mei',
+const MONTH_SHORT_NAMES_EN = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
   'Jun',
-  'Julai',
-  'Ogos',
-  'September',
-  'Oktober',
-  'November',
-  'Disember',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
-const MONTH_SHORT_NAMES = [
+const MONTH_SHORT_NAMES_MS = [
   'Jan',
   'Feb',
   'Mac',
@@ -86,7 +87,9 @@ export function FinanceAnalyticsView({
   expenses,
   debts = [],
 }: FinanceAnalyticsViewProps) {
+  const { isMs, pick } = useLanguage();
   const { isDark, colors } = useThemeColors();
+  const monthShortNames = isMs ? MONTH_SHORT_NAMES_MS : MONTH_SHORT_NAMES_EN;
 
   const now = new Date();
   const [viewYear, setViewYear] = useState(now.getFullYear());
@@ -190,7 +193,7 @@ export function FinanceAnalyticsView({
         URL.revokeObjectURL(url);
         setExportStatus({
           type: 'success',
-          text: `Berjaya dimuat turun: ${report.fileName}`,
+          text: pick(`Downloaded: ${report.fileName}`, `Dimuat turun: ${report.fileName}`),
         });
       } else {
         const csv = buildFinanceCsv(report);
@@ -200,13 +203,19 @@ export function FinanceAnalyticsView({
         });
         setExportStatus({
           type: 'success',
-          text: 'Laporan kewangan berjaya dieksport.',
+          text: pick(
+            'Finance report exported successfully.',
+            'Laporan kewangan berjaya dieksport.'
+          ),
         });
       }
     } catch {
       setExportStatus({
         type: 'error',
-        text: 'Gagal mengeksport laporan. Sila cuba semula.',
+        text: pick(
+          'Failed to export report. Please try again.',
+          'Gagal mengeksport laporan. Sila cuba lagi.'
+        ),
       });
     }
   };
@@ -258,14 +267,14 @@ export function FinanceAnalyticsView({
   const breakdownSegments = useMemo(() => {
     const catTotals = new Map<string, number>();
     for (const exp of monthExpenses) {
-      const cat = exp.category || 'Lain-lain';
+      const cat = exp.category || pick('Other', 'Lain-lain');
       catTotals.set(cat, (catTotals.get(cat) ?? 0) + exp.amount);
     }
 
     const rawItems: { label: string; amount: number; isCommitment?: boolean }[] = [];
     if (donutScope === 'combined' && monthlyCommitmentTotal > 0) {
       rawItems.push({
-        label: 'Komitmen Bulanan',
+        label: pick('Monthly Commitments', 'Komitmen Bulanan'),
         amount: monthlyCommitmentTotal,
         isCommitment: true,
       });
@@ -301,7 +310,7 @@ export function FinanceAnalyticsView({
         };
       }),
     };
-  }, [monthExpenses, monthlyCommitmentTotal, donutScope]);
+  }, [monthExpenses, monthlyCommitmentTotal, donutScope, isMs]);
 
   // Build 6-month trend data ending at (viewYear, viewMonth)
   const trendMonths = useMemo(() => {
@@ -333,7 +342,7 @@ export function FinanceAnalyticsView({
 
       points.push({
         key: prefix,
-        shortLabel: MONTH_SHORT_NAMES[m],
+        shortLabel: monthShortNames[m],
         income: incSum,
         commitment: subSum,
         expense: expSum,
@@ -347,7 +356,7 @@ export function FinanceAnalyticsView({
     );
 
     return { points, maxVal };
-  }, [viewYear, viewMonth, incomes, expenses, subscriptions]);
+  }, [viewYear, viewMonth, incomes, expenses, subscriptions, monthShortNames]);
 
   const debtSummary = useMemo(() => {
     let givenRemaining = 0;
@@ -391,15 +400,18 @@ export function FinanceAnalyticsView({
       <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl p-4">
         <View className="flex-row items-baseline justify-between">
           <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-            Baki Bersih ({MONTH_SHORT_NAMES[viewMonth]})
+            {pick('Net Balance', 'Baki Bersih')} ({monthShortNames[viewMonth]})
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
             className="text-[13px] text-zinc-400 dark:text-zinc-500"
           >
             {monthIncomeTotal > 0
-              ? `${outflowRatio}% daripada pendapatan`
-              : 'Tiada rekod pendapatan'}
+              ? pick(
+                  `${outflowRatio}% of income`,
+                  `${outflowRatio}% daripada pendapatan`
+                )
+              : pick('No income records', 'Tiada rekod pendapatan')}
           </Text>
         </View>
 
@@ -428,7 +440,7 @@ export function FinanceAnalyticsView({
         <View className="flex-row mt-3.5 pt-3 border-t border-black/5 dark:border-white/5 gap-2">
           <View className="flex-1">
             <Text className="text-[12.5px] text-zinc-500 dark:text-zinc-400">
-              Pendapatan
+              {pick('Income', 'Pendapatan')}
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
@@ -440,7 +452,7 @@ export function FinanceAnalyticsView({
 
           <View className="flex-1 items-end">
             <Text className="text-[12.5px] text-zinc-500 dark:text-zinc-400">
-              Pengeluaran
+              {pick('Spending', 'Perbelanjaan')}
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
@@ -456,10 +468,10 @@ export function FinanceAnalyticsView({
       <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl p-4">
         <View className="flex-row items-center justify-between gap-2 mb-3">
           <Text className="text-[15.5px] md:text-[16.5px] lg:text-[17px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-            Carta Pecahan Belanja
+            {pick('Spending Breakdown', 'Pecahan Perbelanjaan')}
           </Text>
 
-          {/* Scope Toggle: Gabungan vs Perbelanjaan Sahaja */}
+          {/* Scope Toggle: All vs Categories */}
           <View className="flex-row p-0.5 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A32]">
             <Pressable
               onPress={() => setDonutScope('combined')}
@@ -474,7 +486,7 @@ export function FinanceAnalyticsView({
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
-                Semua
+                {pick('All', 'Semua')}
               </Text>
             </Pressable>
 
@@ -491,7 +503,7 @@ export function FinanceAnalyticsView({
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
-                Kategori
+                {pick('Categories', 'Kategori')}
               </Text>
             </Pressable>
           </View>
@@ -501,7 +513,7 @@ export function FinanceAnalyticsView({
           <View className="py-6 items-center">
             <PieChart size={22} color={colors.icon} />
             <Text className="text-[14px] text-zinc-500 dark:text-zinc-400 mt-2 text-center">
-              Belum ada pengeluaran
+              {pick('No spending yet', 'Tiada perbelanjaan lagi')}
             </Text>
           </View>
         ) : (
@@ -548,7 +560,7 @@ export function FinanceAnalyticsView({
                 {/* Center Total Label */}
                 <View className="absolute items-center justify-center px-2">
                   <Text className="text-[12px] text-zinc-500 dark:text-zinc-400">
-                    Jumlah
+                    {pick('Total', 'Jumlah')}
                   </Text>
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
@@ -614,20 +626,20 @@ export function FinanceAnalyticsView({
       <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl p-4">
         <View className="flex-row items-center justify-between mb-2">
           <Text className="text-[15.5px] md:text-[16.5px] lg:text-[17px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-            Trend 6 Bulan
+            {pick('6-Month Trend', 'Trend 6 Bulan')}
           </Text>
 
           <View className="flex-row items-center gap-3">
             <View className="flex-row items-center gap-1.5">
               <View className="w-2 h-2 rounded-sm bg-emerald-500" />
               <Text className="text-[12.5px] text-zinc-500 dark:text-zinc-400">
-                Pendapatan
+                {pick('Income', 'Pendapatan')}
               </Text>
             </View>
             <View className="flex-row items-center gap-1.5">
               <View className="w-2 h-2 rounded-sm bg-[#6366F1]" />
               <Text className="text-[12.5px] text-zinc-500 dark:text-zinc-400">
-                Pengeluaran
+                {pick('Spending', 'Perbelanjaan')}
               </Text>
             </View>
           </View>
@@ -713,7 +725,7 @@ export function FinanceAnalyticsView({
       <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl flex-row overflow-hidden">
         <View className="flex-1 px-4 py-3.5">
           <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
-            Memberi Hutang (Belum Dikutip)
+            {pick('Lent (Uncollected)', 'Memberi (Belum Dibayar)')}
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
@@ -727,7 +739,7 @@ export function FinanceAnalyticsView({
 
         <View className="flex-1 px-4 py-3.5">
           <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
-            Berhutang (Perlu Dibayar)
+            {pick('Owed (To Pay)', 'Berhutang (Perlu Dibayar)')}
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
@@ -742,45 +754,48 @@ export function FinanceAnalyticsView({
         </View>
       </View>
 
-      {/* 6. Export Laporan Excel Button (Bottom) */}
+      {/* 6. Export Excel Report Button (Bottom) */}
       <Pressable
         onPress={openExportModal}
         accessibilityRole="button"
-        accessibilityLabel="Export laporan kewangan ke Excel"
+        accessibilityLabel={pick(
+          'Export finance report to Excel',
+          'Eksport laporan kewangan ke Excel'
+        )}
         className="py-3.5 px-4 rounded-xl bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] flex-row items-center justify-center gap-2"
       >
         <FileSpreadsheet size={17} color="#10B981" strokeWidth={2} />
         <Text className="text-[15px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-          Export Laporan Excel
+          {pick('Export Excel Report', 'Eksport Laporan Excel')}
         </Text>
       </Pressable>
 
-      {/* 7. Modal Export Laporan Excel */}
+      {/* 7. Export Excel Report Modal */}
       <FormModal
         visible={exportModalVisible}
-        title="Export Laporan Excel"
+        title={pick('Export Excel Report', 'Eksport Laporan Excel')}
         onClose={() => setExportModalVisible(false)}
         onSave={() => void handleExportExcel()}
         saveLabel={
           Platform.OS === 'web'
-            ? 'Muat Turun Excel (.xls)'
-            : 'Kongsi Laporan (.csv)'
+            ? pick('Download Excel (.xls)', 'Muat Turun Excel (.xls)')
+            : pick('Share Report (.csv)', 'Kongsi Laporan (.csv)')
         }
       >
         <View className="gap-4 mb-4">
           {/* Period Type Selector */}
           <View>
             <Text className="text-[13.5px] font-medium text-zinc-500 dark:text-zinc-400 mb-2">
-              Pilih Tempoh Laporan
+              {pick('Select Report Period', 'Pilih Tempoh Laporan')}
             </Text>
             <View className="flex-row flex-wrap gap-1.5">
               {(
                 [
-                  { key: 'months', label: 'Bulanan' },
-                  { key: 'quarter', label: 'Suku Tahun' },
-                  { key: 'year', label: 'Tahunan' },
-                  { key: 'all', label: 'Semua' },
-                  { key: 'custom', label: 'Lain-lain' },
+                  { key: 'months', label: pick('Monthly', 'Bulanan') },
+                  { key: 'quarter', label: pick('Quarterly', 'Suku Tahun') },
+                  { key: 'year', label: pick('Yearly', 'Tahunan') },
+                  { key: 'all', label: pick('All', 'Semua') },
+                  { key: 'custom', label: pick('Custom', 'Tersuai') },
                 ] as { key: ExportPeriodType; label: string }[]
               ).map((opt) => {
                 const active = exportPeriodType === opt.key;
@@ -845,7 +860,7 @@ export function FinanceAnalyticsView({
             <View>
               <View className="flex-row items-center justify-between mb-2">
                 <Text className="text-[13.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                  Pilih Bulan (boleh pilih lebih dari satu)
+                  {pick('Select Months (multi-select)', 'Pilih Bulan (berbilang)')}
                 </Text>
                 <Pressable
                   onPress={() =>
@@ -857,12 +872,14 @@ export function FinanceAnalyticsView({
                   }
                 >
                   <Text className="text-[12.5px] font-semibold text-zinc-600 dark:text-zinc-300">
-                    {exportMonths.length === 12 ? 'Reset' : 'Semua Bulan'}
+                    {exportMonths.length === 12
+                      ? pick('Reset', 'Set Semula')
+                      : pick('All Months', 'Semua Bulan')}
                   </Text>
                 </Pressable>
               </View>
               <View className="flex-row flex-wrap gap-1.5">
-                {MONTH_SHORT_NAMES.map((label, mIdx) => {
+                {monthShortNames.map((label, mIdx) => {
                   const selected = exportMonths.includes(mIdx);
                   return (
                     <Pressable
@@ -896,10 +913,10 @@ export function FinanceAnalyticsView({
             <View className="flex-row flex-wrap gap-2">
               {(
                 [
-                  { q: 1, title: 'Q1', range: 'Jan – Mac' },
+                  { q: 1, title: 'Q1', range: pick('Jan – Mar', 'Jan – Mac') },
                   { q: 2, title: 'Q2', range: 'Apr – Jun' },
                   { q: 3, title: 'Q3', range: 'Jul – Sep' },
-                  { q: 4, title: 'Q4', range: 'Okt – Dis' },
+                  { q: 4, title: 'Q4', range: pick('Oct – Dec', 'Okt – Dis') },
                 ] as { q: 1 | 2 | 3 | 4; title: string; range: string }[]
               ).map((item) => {
                 const active = exportQuarter === item.q;
@@ -943,14 +960,14 @@ export function FinanceAnalyticsView({
             <View className="flex-row gap-3">
               <View className="flex-1">
                 <DatePickerField
-                  label="Tarikh Mula"
+                  label={pick('Start Date', 'Tarikh Mula')}
                   value={exportCustomStart}
                   onChange={setExportCustomStart}
                 />
               </View>
               <View className="flex-1">
                 <DatePickerField
-                  label="Tarikh Tamat"
+                  label={pick('End Date', 'Tarikh Tamat')}
                   value={exportCustomEnd}
                   onChange={setExportCustomEnd}
                 />
@@ -962,7 +979,7 @@ export function FinanceAnalyticsView({
           <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl p-3.5 gap-2.5">
             <View className="flex-row items-center justify-between gap-2">
               <Text className="text-[13px] font-semibold text-zinc-700 dark:text-zinc-300">
-                Pratonton Laporan
+                {pick('Report Preview', 'Pratonton Laporan')}
               </Text>
               <Text
                 numberOfLines={1}
@@ -975,7 +992,7 @@ export function FinanceAnalyticsView({
             <View className="flex-row gap-2 pt-1">
               <View className="flex-1">
                 <Text className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-                  Pendapatan
+                  {pick('Income', 'Pendapatan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -986,7 +1003,7 @@ export function FinanceAnalyticsView({
               </View>
               <View className="flex-1">
                 <Text className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-                  Pengeluaran
+                  {pick('Spending', 'Perbelanjaan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -997,7 +1014,7 @@ export function FinanceAnalyticsView({
               </View>
               <View className="flex-1 items-end">
                 <Text className="text-[11.5px] text-zinc-500 dark:text-zinc-400">
-                  Baki Bersih
+                  {pick('Net Balance', 'Baki Bersih')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -1016,10 +1033,10 @@ export function FinanceAnalyticsView({
               style={{ fontVariant: ['tabular-nums'] }}
               className="text-[12px] text-zinc-500 dark:text-zinc-400 pt-2 border-t border-black/5 dark:border-white/5"
             >
-              {exportPreviewReport.incomes.length} pendapatan ·{' '}
-              {exportPreviewReport.subscriptions.length} komitmen ·{' '}
-              {exportPreviewReport.expenses.length} perbelanjaan ·{' '}
-              {exportPreviewReport.debts.length} hutang
+              {exportPreviewReport.incomes.length} {pick('income', 'pendapatan')} ·{' '}
+              {exportPreviewReport.subscriptions.length} {pick('commitments', 'komitmen')} ·{' '}
+              {exportPreviewReport.expenses.length} {pick('expenses', 'perbelanjaan')} ·{' '}
+              {exportPreviewReport.debts.length} {pick('debts', 'hutang')}
             </Text>
           </View>
 

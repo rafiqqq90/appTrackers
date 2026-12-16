@@ -12,19 +12,19 @@ import { getLocalDateString } from '../utils/id';
 const MONTH_SHORT = [
   'Jan',
   'Feb',
-  'Mac',
+  'Mar',
   'Apr',
-  'Mei',
+  'May',
   'Jun',
   'Jul',
-  'Ogo',
+  'Aug',
   'Sep',
-  'Okt',
+  'Oct',
   'Nov',
-  'Dis',
+  'Dec',
 ];
 
-const WEEKDAY_LABELS = ['Isn', '', 'Rab', '', 'Jum', '', 'Aha'];
+const WEEKDAY_LABELS = ['Mon', '', 'Wed', '', 'Fri', '', 'Sun'];
 
 interface DailyTaskHeatmapProps {
   taskId: string;
@@ -143,7 +143,7 @@ export function DailyTaskHeatmap({
       {/* Header + Stats */}
       <View className="flex-row items-center justify-between mb-3">
         <Text className="text-[14px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-          Rekod Harian (Heatmap)
+          Daily Record (Heatmap)
         </Text>
 
         <View className="flex-row items-center gap-1 px-2 py-0.5 rounded-md bg-orange-500/10 border border-orange-500/25">
@@ -152,7 +152,7 @@ export function DailyTaskHeatmap({
             style={{ fontVariant: ['tabular-nums'] }}
             className="text-[13px] font-semibold text-orange-600 dark:text-orange-400"
           >
-            {currentStreak} hari
+            {currentStreak}d
           </Text>
         </View>
       </View>
@@ -161,37 +161,37 @@ export function DailyTaskHeatmap({
       <View className="flex-row gap-2 mb-3">
         <View className="flex-1 rounded-lg bg-white dark:bg-[#141416] border border-zinc-200/80 dark:border-[#242428] px-2.5 py-1.5">
           <Text className="text-[12px] text-zinc-500 dark:text-zinc-400">
-            Streak Semasa
+            Current Streak
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
             className="text-[14px] font-semibold text-orange-500 mt-0.5"
           >
-            {currentStreak} hari
+            {currentStreak}d
           </Text>
         </View>
 
         <View className="flex-1 rounded-lg bg-white dark:bg-[#141416] border border-zinc-200/80 dark:border-[#242428] px-2.5 py-1.5">
           <Text className="text-[12px] text-zinc-500 dark:text-zinc-400">
-            Rekod Terbaik
+            Best Streak
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
             className="text-[14px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
           >
-            {bestStreak} hari
+            {bestStreak}d
           </Text>
         </View>
 
         <View className="flex-1 rounded-lg bg-white dark:bg-[#141416] border border-zinc-200/80 dark:border-[#242428] px-2.5 py-1.5">
           <Text className="text-[12px] text-zinc-500 dark:text-zinc-400">
-            Jumlah Siap
+            Total Done
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
             className="text-[14px] font-semibold text-emerald-500 mt-0.5"
           >
-            {completedDates.size} hari
+            {completedDates.size}d
           </Text>
         </View>
       </View>
@@ -283,22 +283,22 @@ export function DailyTaskHeatmap({
         >
           {selectedIso
             ? `${formatDisplayDate(selectedIso)} · ${
-                selectedDone ? 'Selesai' : 'Belum selesai'
+                selectedDone ? 'Completed' : 'Not completed'
               }`
-            : 'Tekan kotak untuk lihat tarikh'}
+            : 'Tap a square to view date'}
         </Text>
 
         <View className="flex-row items-center gap-2">
           <View className="flex-row items-center gap-1">
             <View className="w-2.5 h-2.5 rounded-[2px] bg-zinc-200/80 dark:bg-[#1C1C22]" />
             <Text className="text-[12px] text-zinc-400 dark:text-zinc-500">
-              Belum
+              Pending
             </Text>
           </View>
           <View className="flex-row items-center gap-1">
             <View className="w-2.5 h-2.5 rounded-[2px] bg-emerald-500" />
             <Text className="text-[12px] text-zinc-400 dark:text-zinc-500">
-              Selesai
+              Done
             </Text>
           </View>
         </View>

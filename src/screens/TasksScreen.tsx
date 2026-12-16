@@ -21,6 +21,7 @@ import {
   Flame,
   Folder,
   FolderPlus,
+  Funnel,
   GripVertical,
   MoreVertical,
   Plus,
@@ -44,29 +45,34 @@ import {
   formatMonthlyDays,
 } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
+import { useLanguage } from '../i18n/useLanguage';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
-const RECURRENCE_OPTIONS: { value: RecurrenceType; label: string }[] = [
-  { value: 'once', label: 'Sekali' },
-  { value: 'daily', label: 'Harian' },
-  { value: 'weekly', label: 'Mingguan' },
-  { value: 'monthly', label: 'Bulanan' },
-];
+function getRecurrenceOptions(isMs: boolean): { value: RecurrenceType; label: string }[] {
+  return [
+    { value: 'once', label: isMs ? 'Sekali' : 'Once' },
+    { value: 'daily', label: isMs ? 'Harian' : 'Daily' },
+    { value: 'weekly', label: isMs ? 'Mingguan' : 'Weekly' },
+    { value: 'monthly', label: isMs ? 'Bulanan' : 'Monthly' },
+  ];
+}
 
-const WEEKDAY_OPTIONS: { value: number; label: string }[] = [
-  { value: 1, label: 'Isn' },
-  { value: 2, label: 'Sel' },
-  { value: 3, label: 'Rab' },
-  { value: 4, label: 'Kha' },
-  { value: 5, label: 'Jum' },
-  { value: 6, label: 'Sab' },
-  { value: 7, label: 'Aha' },
-];
+function getWeekdayOptions(isMs: boolean): { value: number; label: string }[] {
+  return [
+    { value: 1, label: isMs ? 'Isn' : 'Mon' },
+    { value: 2, label: isMs ? 'Sel' : 'Tue' },
+    { value: 3, label: isMs ? 'Rab' : 'Wed' },
+    { value: 4, label: isMs ? 'Kha' : 'Thu' },
+    { value: 5, label: isMs ? 'Jum' : 'Fri' },
+    { value: 6, label: isMs ? 'Sab' : 'Sat' },
+    { value: 7, label: isMs ? 'Ahd' : 'Sun' },
+  ];
+}
 
 const MONTH_DAY_OPTIONS = Array.from({ length: 31 }, (_, i) => i + 1);
 
-function getTaskRecurrenceLabel(task: Task): string {
+function getTaskRecurrenceLabel(task: Task, isMs: boolean): string {
   if (task.recurrenceType === 'weekly') {
     return formatDaysOfWeek(task.daysOfWeek);
   }
@@ -74,17 +80,30 @@ function getTaskRecurrenceLabel(task: Task): string {
     return formatMonthlyDays(task.daysOfWeek);
   }
   return (
-    RECURRENCE_OPTIONS.find((o) => o.value === task.recurrenceType)?.label ??
+    getRecurrenceOptions(isMs).find((o) => o.value === task.recurrenceType)?.label ??
     task.recurrenceType
   );
 }
 
 export function TasksScreen() {
+  const { language, isMs, pick } = useLanguage();
   const { isDark, colors } = useThemeColors();
+  const recurrenceOptions = useMemo<{ value: RecurrenceType; label: string }[]>(
+    () => [
+      { value: 'once', label: pick('Once', 'Sekali') },
+      { value: 'daily', label: pick('Daily', 'Harian') },
+      { value: 'weekly', label: pick('Weekly', 'Mingguan') },
+      { value: 'monthly', label: pick('Monthly', 'Bulanan') },
+    ],
+    [language]
+  );
+  const weekdayOptions = useMemo(() => getWeekdayOptions(isMs), [isMs]);
   const { width: screenWidth, isPhone, isDesktop, fabIcon, fabBottom, iconSm } = useResponsive();
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [taskViewFilter, setTaskViewFilter] = useState<'all' | 'unsettled'>('all');
+  const [recurrenceFilter, setRecurrenceFilter] = useState<'all' | RecurrenceType>('all');
+  const [frequencyFilterModalVisible, setFrequencyFilterModalVisible] = useState(false);
   const {
     scrollViewRef,
     isRefreshing,
@@ -93,7 +112,7 @@ export function TasksScreen() {
     handleRefresh,
     onScroll,
     webPullHandlers,
-  } = useScreenRefresh('Tugasan');
+  } = useScreenRefresh('Tasks');
   const [gridContainerWidth, setGridContainerWidth] = useState(0);
   const gridCols = isDesktop ? 4 : isPhone ? 1 : 2;
   const gridCardWidth =
@@ -146,7 +165,7 @@ export function TasksScreen() {
           style={{ fontVariant: ['tabular-nums'] }}
           className="text-[12px] font-semibold text-orange-600 dark:text-orange-400"
         >
-          {streak} hari
+          {streak}{pick('d', 'h')}
         </Text>
       </View>
     );
@@ -311,33 +330,63 @@ export function TasksScreen() {
     [currentFolderTasks, completedTaskIds]
   );
 
-  const unsettledTasksForScope = currentFolderId
-    ? unsettledCurrentFolderTasks
-    : unsettledAllTasks;
+  const scopedAllTasks = currentFolderId ? currentFolderTasks : tasks;
 
-  const settledTasksForScope = currentFolderId
-    ? settledCurrentFolderTasks
-    : settledAllTasks;
+  const recurrenceCounts = useMemo(() => {
+    const counts: Record<RecurrenceType, number> = {
+      once: 0,
+      daily: 0,
+      weekly: 0,
+      biweekly: 0,
+      monthly: 0,
+    };
+    for (const t of scopedAllTasks) {
+      counts[t.recurrenceType] = (counts[t.recurrenceType] ?? 0) + 1;
+    }
+    return counts;
+  }, [scopedAllTasks]);
+
+  const totalUnsettledInScope = currentFolderId
+    ? unsettledCurrentFolderTasks.length
+    : unsettledAllTasks.length;
+
+  const unsettledTasksForScope = useMemo(() => {
+    const base = currentFolderId ? unsettledCurrentFolderTasks : unsettledAllTasks;
+    if (recurrenceFilter === 'all') return base;
+    return base.filter((t) => t.recurrenceType === recurrenceFilter);
+  }, [currentFolderId, unsettledCurrentFolderTasks, unsettledAllTasks, recurrenceFilter]);
+
+  const settledTasksForScope = useMemo(() => {
+    const base = currentFolderId ? settledCurrentFolderTasks : settledAllTasks;
+    if (recurrenceFilter === 'all') return base;
+    return base.filter((t) => t.recurrenceType === recurrenceFilter);
+  }, [currentFolderId, settledCurrentFolderTasks, settledAllTasks, recurrenceFilter]);
 
   const trimmedSearch = searchQuery.trim().toLowerCase();
   const isSearching = trimmedSearch.length > 0;
 
   const matchedFolders = useMemo(() => {
-    if (!trimmedSearch || taskViewFilter === 'unsettled') return [];
+    if (!trimmedSearch || taskViewFilter === 'unsettled' || recurrenceFilter !== 'all') {
+      return [];
+    }
     return taskFolders.filter((f) =>
       f.name.toLowerCase().includes(trimmedSearch)
     );
-  }, [taskFolders, trimmedSearch, taskViewFilter]);
+  }, [taskFolders, trimmedSearch, taskViewFilter, recurrenceFilter]);
 
   const matchedTasks = useMemo(() => {
     if (!trimmedSearch) return [];
-    const source = taskViewFilter === 'unsettled' ? unsettledAllTasks : tasks;
+    const base = taskViewFilter === 'unsettled' ? unsettledAllTasks : tasks;
+    const source =
+      recurrenceFilter === 'all'
+        ? base
+        : base.filter((t) => t.recurrenceType === recurrenceFilter);
     return source.filter(
       (t) =>
         t.title.toLowerCase().includes(trimmedSearch) ||
         (t.description && t.description.toLowerCase().includes(trimmedSearch))
     );
-  }, [tasks, unsettledAllTasks, trimmedSearch, taskViewFilter]);
+  }, [tasks, unsettledAllTasks, trimmedSearch, taskViewFilter, recurrenceFilter]);
 
   const openCreateFolderModal = () => {
     setEditingFolderId(null);
@@ -382,17 +431,27 @@ export function TasksScreen() {
   const openCreateTaskModal = () => {
     const defaultDays = [1, 4];
     const defaultMonthDays = [new Date().getDate()];
+    const defaultRecurrence: RecurrenceType =
+      recurrenceFilter !== 'all' ? recurrenceFilter : 'once';
     setEditingTaskId(null);
     setEditingTaskFolderId(currentFolderId);
     setTitle('');
     setDescription('');
-    setRecurrence('once');
+    setRecurrence(defaultRecurrence);
     setDaysOfWeek(defaultDays);
     setMonthlyDays(defaultMonthDays);
     setStartTime('08:00');
     setEndTime('09:00');
     setInitialTaskForm(
-      serializeTaskForm('', '', 'once', defaultDays, defaultMonthDays, '08:00', '09:00')
+      serializeTaskForm(
+        '',
+        '',
+        defaultRecurrence,
+        defaultDays,
+        defaultMonthDays,
+        '08:00',
+        '09:00'
+      )
     );
     setTaskModalVisible(true);
   };
@@ -631,7 +690,7 @@ export function TasksScreen() {
             }}
           >
             <SyncStatusHeader
-              title={parentFolderForBack ? parentFolderForBack.name : 'Tugasan'}
+              title={parentFolderForBack ? parentFolderForBack.name : pick('Tasks', 'Tugasan')}
             />
 
             {parentFolderForBack ? (
@@ -674,22 +733,22 @@ export function TasksScreen() {
               <View className="flex-row items-center bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-4 py-3 md:py-3.5 min-h-[46px] md:min-h-[50px] gap-2.5">
                 <Search size={iconSm} color={colors.icon} strokeWidth={1.8} />
                 <Text className="text-[15px] text-zinc-400 dark:text-zinc-500">
-                  Carian
+                  {pick('Search', 'Cari')}
                 </Text>
               </View>
             </View>
 
             <View className="flex-1 px-4 md:px-6 pt-2 pb-28 gap-4 w-full">
-              {/* Exact Filter Pills: Semua | Belum Selesai */}
+              {/* Exact Filter Pills: All | Tasks */}
               <View className="flex-row p-1 rounded-xl bg-zinc-200/75 dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428]">
                 <View className="flex-1 py-2 px-3 rounded-lg items-center justify-center bg-white dark:bg-[#222227]">
                   <Text className="text-[14px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                    Semua
+                    {pick('All', 'Semua')}
                   </Text>
                 </View>
                 <View className="flex-1 py-2 px-3 rounded-lg items-center justify-center flex-row gap-1.5">
                   <Text className="text-[14px] font-semibold text-zinc-500 dark:text-zinc-400">
-                    Tugasan
+                    {pick('Tasks', 'Tugasan')}
                   </Text>
                 </View>
               </View>
@@ -700,7 +759,7 @@ export function TasksScreen() {
                   <View className="flex-row items-center justify-between px-0.5 mb-2">
                     <View className="flex-row items-center gap-2">
                       <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                        {parentFolderForBack ? 'Subfolder' : 'Senarai Folder'}
+                        {parentFolderForBack ? pick('Subfolders', 'Subfolder') : pick('Folders', 'Folder')}
                       </Text>
                       {!parentFolderForBack ? (
                         <Text
@@ -768,7 +827,7 @@ export function TasksScreen() {
                                 {counts.subfolderCount > 0
                                   ? `${counts.subfolderCount} subfolder · `
                                   : ''}
-                                {counts.taskCount} tugasan
+                                {counts.taskCount} {pick('tasks', 'tugasan')}
                               </Text>
                             </View>
                           </View>
@@ -785,7 +844,7 @@ export function TasksScreen() {
                 <View>
                   <View className="flex-row items-center justify-between px-0.5 mb-2">
                     <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                      Tugasan
+                      {pick('Tasks', 'Tugasan')}
                     </Text>
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
@@ -805,7 +864,7 @@ export function TasksScreen() {
                     {parentTasksPreview.map((t, idx) => {
                       const isOnce = t.recurrenceType === 'once';
                       const isDone = isOnce && completedTaskIds.has(t.id);
-                      const recurrenceLabel = getTaskRecurrenceLabel(t);
+                      const recurrenceLabel = getTaskRecurrenceLabel(t, isMs);
                       return (
                         <View
                           key={t.id}
@@ -914,13 +973,13 @@ export function TasksScreen() {
           }}
         >
         <SyncStatusHeader
-        title={currentFolder ? currentFolder.name : 'Tugasan'}
+        title={currentFolder ? currentFolder.name : pick('Tasks', 'Tugasan')}
         subtitle={
           currentFolder
-            ? `${childFolders.length} subfolder · ${currentFolderTasks.length} tugasan`
-            : `${childFolders.length} folder${
+            ? `${childFolders.length} ${pick('subfolders', 'subfolder')} · ${currentFolderTasks.length} ${pick('tasks', 'tugasan')}`
+            : `${childFolders.length} ${pick('folders', 'folder')}${
                 currentFolderTasks.length > 0
-                  ? ` · ${currentFolderTasks.length} tugasan`
+                  ? ` · ${currentFolderTasks.length} ${pick('tasks', 'tugasan')}`
                   : ''
               }`
         }
@@ -993,7 +1052,7 @@ export function TasksScreen() {
             placeholderTextColor={colors.placeholder}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Carian"
+            placeholder={pick('Search', 'Cari')}
             className="flex-1 text-[15px] text-zinc-900 dark:text-[#F4F4F5] py-0"
           />
           {searchQuery.length > 0 ? (
@@ -1040,24 +1099,27 @@ export function TasksScreen() {
           alignSelf: 'center',
         }}
       >
-        {/* Filter Option: Semua | Belum Selesai */}
+        {/* Filter Option: All | Tasks | Filter (Frequency) */}
         <View className="flex-row items-center gap-1.5">
           <Pressable
-            onPress={() => setTaskViewFilter('all')}
+            onPress={() => {
+              setTaskViewFilter('all');
+              setRecurrenceFilter('all');
+            }}
             className={`px-3 py-1.5 rounded-lg border ${
-              taskViewFilter === 'all'
+              taskViewFilter === 'all' && recurrenceFilter === 'all'
                 ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
                 : 'bg-white dark:bg-[#141416] border-zinc-200 dark:border-[#242428]'
             }`}
           >
             <Text
               className={`text-[14px] font-medium ${
-                taskViewFilter === 'all'
+                taskViewFilter === 'all' && recurrenceFilter === 'all'
                   ? 'text-white dark:text-[#0A0A0B]'
                   : 'text-zinc-600 dark:text-zinc-400'
               }`}
             >
-              Semua
+              {pick('All', 'Semua')}
             </Text>
           </Pressable>
 
@@ -1076,7 +1138,7 @@ export function TasksScreen() {
                   : 'text-zinc-600 dark:text-zinc-400'
               }`}
             >
-              Tugasan
+              {pick('Tasks', 'Tugasan')}
             </Text>
             <Text
               style={{ fontVariant: ['tabular-nums'] }}
@@ -1086,8 +1148,52 @@ export function TasksScreen() {
                   : 'text-zinc-400 dark:text-zinc-500'
               }`}
             >
-              {unsettledTasksForScope.length}
+              {totalUnsettledInScope}
             </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setFrequencyFilterModalVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel={pick('Filter by frequency', 'Tapis ikut kekerapan')}
+            className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 ${
+              recurrenceFilter !== 'all'
+                ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                : 'bg-white dark:bg-[#141416] border-zinc-200 dark:border-[#242428]'
+            }`}
+          >
+            <Funnel
+              size={13}
+              color={
+                recurrenceFilter !== 'all'
+                  ? isDark
+                    ? '#0A0A0B'
+                    : '#FFFFFF'
+                  : colors.iconStrong
+              }
+              strokeWidth={2}
+            />
+            <Text
+              numberOfLines={1}
+              className={`text-[14px] font-medium ${
+                recurrenceFilter !== 'all'
+                  ? 'text-white dark:text-[#0A0A0B]'
+                  : 'text-zinc-600 dark:text-zinc-400'
+              }`}
+            >
+              {recurrenceFilter !== 'all'
+                ? recurrenceOptions.find((o) => o.value === recurrenceFilter)?.label ??
+                  recurrenceFilter
+                : pick('Filter', 'Tapis')}
+            </Text>
+            {recurrenceFilter !== 'all' ? (
+              <Text
+                style={{ fontVariant: ['tabular-nums'] }}
+                className="text-[12.5px] text-zinc-300 dark:text-zinc-600"
+              >
+                {recurrenceCounts[recurrenceFilter] ?? 0}
+              </Text>
+            ) : null}
           </Pressable>
         </View>
 
@@ -1099,10 +1205,13 @@ export function TasksScreen() {
                 <Search size={17} color={colors.iconStrong} />
               </View>
               <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-800 dark:text-zinc-200">
-                Tiada hasil carian
+                {pick('No search results', 'Tiada hasil carian')}
               </Text>
               <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                Tiada padanan untuk &ldquo;{searchQuery.trim()}&rdquo;.
+                {pick(
+                  `No matches for "${searchQuery.trim()}".`,
+                  `Tiada padanan untuk "${searchQuery.trim()}".`
+                )}
               </Text>
             </View>
           ) : (
@@ -1169,7 +1278,7 @@ export function TasksScreen() {
                               {counts.subfolderCount > 0
                                 ? `${counts.subfolderCount} sub · `
                                 : ''}
-                              {counts.taskCount} tugasan
+                              {counts.taskCount} {pick('tasks', 'tugasan')}
                             </Text>
                             <ChevronRight size={14} color={colors.iconMuted} />
                           </View>
@@ -1185,7 +1294,7 @@ export function TasksScreen() {
                 <View>
                   <View className="flex-row items-center justify-between px-0.5 mb-2">
                     <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                      Tugasan
+                      {pick('Tasks', 'Tugasan')}
                     </Text>
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
@@ -1199,7 +1308,7 @@ export function TasksScreen() {
                     {matchedTasks.map((task, idx) => {
                       const isOnce = task.recurrenceType === 'once';
                       const isDone = isOnce && completedTaskIds.has(task.id);
-                      const recurrenceLabel = getTaskRecurrenceLabel(task);
+                      const recurrenceLabel = getTaskRecurrenceLabel(task, isMs);
                       const folderPath = getFolderPath(task.folderId);
 
                       return (
@@ -1302,15 +1411,20 @@ export function TasksScreen() {
               ) : null}
             </>
           )
-        ) : taskViewFilter === 'unsettled' ? (
-          /* UNSETTLED TASKS VIEW (with Selesai section at the bottom) */
+        ) : taskViewFilter === 'unsettled' || recurrenceFilter !== 'all' ? (
+          /* FILTERED / UNSETTLED TASKS VIEW (with Completed section at the bottom) */
           <View className="gap-4">
             <View>
               <View className="flex-row items-center justify-between px-0.5 mb-2">
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                  {currentFolder
-                    ? `Tugasan dalam ${currentFolder.name}`
-                    : 'Tugasan'}
+                  {recurrenceFilter !== 'all'
+                    ? `${
+                        recurrenceOptions.find((o) => o.value === recurrenceFilter)
+                          ?.label ?? recurrenceFilter
+                      }${currentFolder ? ` · ${currentFolder.name}` : ''}`
+                    : currentFolder
+                    ? pick(`Tasks in ${currentFolder.name}`, `Tugasan dalam ${currentFolder.name}`)
+                    : pick('Tasks', 'Tugasan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -1323,13 +1437,22 @@ export function TasksScreen() {
               {unsettledTasksForScope.length === 0 ? (
                 <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center">
                   <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-800 dark:text-zinc-200">
-                    Semua tugasan sudah selesai
+                    {settledTasksForScope.length > 0
+                      ? pick('All tasks completed', 'Semua tugasan telah selesai')
+                      : recurrenceFilter !== 'all'
+                      ? pick('No tasks found', 'Tiada tugasan ditemui')
+                      : pick('All tasks completed', 'Semua tugasan telah selesai')}
                   </Text>
+                  {settledTasksForScope.length === 0 && recurrenceFilter !== 'all' ? (
+                    <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
+                      {pick('Tap + to add a task.', 'Tekan + untuk tambah tugasan.')}
+                    </Text>
+                  ) : null}
                 </View>
               ) : (
                 <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden">
                   {unsettledTasksForScope.map((task, idx) => {
-                    const recurrenceLabel = getTaskRecurrenceLabel(task);
+                    const recurrenceLabel = getTaskRecurrenceLabel(task, isMs);
                     const folderPath = !currentFolder
                       ? getFolderPath(task.folderId)
                       : '';
@@ -1415,7 +1538,7 @@ export function TasksScreen() {
               <View className="pt-2 border-t border-zinc-200/80 dark:border-[#242428]">
                 <View className="flex-row items-center justify-between px-0.5 mb-2">
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                    Selesai
+                    {pick('Completed', 'Selesai')}
                   </Text>
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
@@ -1427,7 +1550,7 @@ export function TasksScreen() {
 
                 <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] overflow-hidden opacity-75">
                   {settledTasksForScope.map((task, idx) => {
-                    const recurrenceLabel = getTaskRecurrenceLabel(task);
+                    const recurrenceLabel = getTaskRecurrenceLabel(task, isMs);
                     const folderPath = !currentFolder
                       ? getFolderPath(task.folderId)
                       : '';
@@ -1518,10 +1641,10 @@ export function TasksScreen() {
                 <FolderPlus size={18} color={colors.iconStrong} />
               </View>
               <Text className="text-[16px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                Belum ada folder atau tugasan
+                {pick('No folders or tasks yet', 'Belum ada folder atau tugasan')}
               </Text>
               <Text className="text-[14px] text-zinc-500 dark:text-zinc-400 mt-1 text-center leading-5">
-                Tekan + untuk tambah folder atau tugasan.
+                {pick('Tap + to add a folder or task.', 'Tekan + untuk tambah folder atau tugasan.')}
               </Text>
             </View>
           ) : (
@@ -1543,7 +1666,7 @@ export function TasksScreen() {
                 <View>
                   <View className="flex-row items-center justify-between px-0.5 mb-2">
                     <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                      Tugasan
+                      {pick('Tasks', 'Tugasan')}
                     </Text>
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
@@ -1569,7 +1692,7 @@ export function TasksScreen() {
                     {currentFolderTasks.map((task, idx) => {
                       const isOnce = task.recurrenceType === 'once';
                       const isDone = isOnce && completedTaskIds.has(task.id);
-                      const recurrenceLabel = getTaskRecurrenceLabel(task);
+                      const recurrenceLabel = getTaskRecurrenceLabel(task, isMs);
 
                       return (
                         <View
@@ -1730,7 +1853,7 @@ export function TasksScreen() {
                             {counts.subfolderCount > 0
                               ? `${counts.subfolderCount} sub · `
                               : ''}
-                            {counts.taskCount} tugasan
+                            {counts.taskCount} {pick('tasks', 'tugasan')}
                           </Text>
                           <ChevronRight size={14} color={colors.iconMuted} />
                         </View>
@@ -1745,7 +1868,7 @@ export function TasksScreen() {
             <View>
               <View className="flex-row items-center justify-between px-0.5 mb-2">
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                  Tugasan
+                  {pick('Tasks', 'Tugasan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -1758,10 +1881,10 @@ export function TasksScreen() {
               {currentFolderTasks.length === 0 ? (
                 <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center">
                   <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-800 dark:text-zinc-200">
-                    Belum ada tugasan dalam folder ini
+                    {pick('No tasks in this folder yet', 'Belum ada tugasan dalam folder ini')}
                   </Text>
                   <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                    Tekan + untuk tambah tugasan atau subfolder.
+                    {pick('Tap + to add a task or subfolder.', 'Tekan + untuk tambah tugasan atau subfolder.')}
                   </Text>
                 </View>
               ) : (
@@ -1781,7 +1904,7 @@ export function TasksScreen() {
                   {currentFolderTasks.map((task, idx) => {
                     const isOnce = task.recurrenceType === 'once';
                     const isDone = isOnce && completedTaskIds.has(task.id);
-                    const recurrenceLabel = getTaskRecurrenceLabel(task);
+                    const recurrenceLabel = getTaskRecurrenceLabel(task, isMs);
 
                     return (
                       <View
@@ -1930,7 +2053,7 @@ export function TasksScreen() {
                 className="flex-row items-center gap-2.5 bg-white dark:bg-[#141416] border border-zinc-200 dark:border-[#242428] rounded-xl pl-3.5 pr-3 py-2.5 shadow-lg"
               >
                 <Text className="text-[14px] font-semibold text-zinc-800 dark:text-zinc-100">
-                  {currentFolder ? 'Subfolder' : 'Folder Baru'}
+                  {currentFolder ? pick('Subfolder', 'Subfolder') : pick('New Folder', 'Folder Baharu')}
                 </Text>
                 <View className="w-7 h-7 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center">
                   <FolderPlus size={15} color={colors.iconStrong} />
@@ -1966,7 +2089,7 @@ export function TasksScreen() {
                 className="flex-row items-center gap-2.5 bg-white dark:bg-[#141416] border border-zinc-200 dark:border-[#242428] rounded-xl pl-3.5 pr-3 py-2.5 shadow-lg"
               >
                 <Text className="text-[14px] font-semibold text-zinc-800 dark:text-zinc-100">
-                  Tugasan Baru
+                  {pick('New Task', 'Tugasan Baharu')}
                 </Text>
                 <View className="w-7 h-7 rounded-lg bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center">
                   <Plus size={15} color={fabIconColor} />
@@ -1997,15 +2120,15 @@ export function TasksScreen() {
         </Pressable>
       </View>
 
-      {/* Modal Tambah / Kemas Kini Folder */}
+      {/* Add / Edit Folder Modal */}
       <FormModal
         visible={folderModalVisible}
         title={
           editingFolderId
-            ? 'Kemas Kini Folder'
+            ? pick('Edit Folder', 'Edit Folder')
             : currentFolder
-            ? `Subfolder dalam "${currentFolder.name}"`
-            : 'Folder Baru'
+            ? pick(`Subfolder in "${currentFolder.name}"`, `Subfolder dalam "${currentFolder.name}"`)
+            : pick('New Folder', 'Folder Baharu')
         }
         onClose={() => setFolderModalVisible(false)}
         onSave={handleSaveFolder}
@@ -2014,31 +2137,41 @@ export function TasksScreen() {
             ? () =>
                 setPendingDelete({
                   type: 'folder',
-                  title: 'Padam Folder & Isinya?',
-                  message: `Folder "${folderName.trim() || 'ini'}" bersama semua subfolder dan tugasan di dalamnya akan dipadam. Adakah anda pasti?`,
+                  title: pick('Delete Folder & Contents?', 'Padam Folder & Kandungan?'),
+                  message: pick(
+                    `Folder "${folderName.trim() || 'this'}" along with all subfolders and tasks inside will be deleted. Are you sure?`,
+                    `Folder "${folderName.trim() || 'ini'}" bersama semua subfolder dan tugasan di dalamnya akan dipadam. Anda pasti?`
+                  ),
                 })
             : undefined
         }
-        deleteLabel="Padam Folder"
+        deleteLabel={pick('Delete Folder', 'Padam Folder')}
         scrollable={false}
         hasUnsavedChanges={hasUnsavedFolderChanges}
       >
             <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-              Nama Folder
+              {pick('Folder Name', 'Nama Folder')}
             </Text>
             <TextInput
               placeholderTextColor={colors.placeholder}
               value={folderName}
               onChangeText={setFolderName}
-              placeholder="Cth: Rumah, Kerja, Dapur, Projek A"
+              placeholder={pick(
+                'e.g. Home, Work, Kitchen, Project A',
+                'cth. Rumah, Kerja, Dapur, Projek A'
+              )}
               className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-5"
             />
       </FormModal>
 
-      {/* Modal Tambah / Kemas Kini Tugasan */}
+      {/* Add / Edit Task Modal */}
       <FormModal
         visible={taskModalVisible}
-        title={editingTaskId ? 'Kemas Kini Tugasan' : 'Tugasan Baru'}
+        title={
+          editingTaskId
+            ? pick('Edit Task', 'Edit Tugasan')
+            : pick('New Task', 'Tugasan Baharu')
+        }
         onClose={() => setTaskModalVisible(false)}
         onSave={handleSaveTask}
         onDelete={
@@ -2046,60 +2179,37 @@ export function TasksScreen() {
             ? () =>
                 setPendingDelete({
                   type: 'task',
-                  title: 'Padam Tugasan?',
-                  message: `Tugasan "${title.trim() || 'ini'}" akan dipadam. Adakah anda pasti?`,
+                  title: pick('Delete Task?', 'Padam Tugasan?'),
+                  message: pick(
+                    `Task "${title.trim() || 'this'}" will be deleted. Are you sure?`,
+                    `Tugasan "${title.trim() || 'ini'}" akan dipadam. Anda pasti?`
+                  ),
                 })
             : undefined
         }
-        deleteLabel="Padam Tugasan"
+        deleteLabel={pick('Delete Task', 'Padam Tugasan')}
         hasUnsavedChanges={hasUnsavedTaskChanges}
       >
-            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-              Nama Tugasan
-            </Text>
-            <TextInput
-              placeholderTextColor={colors.placeholder}
-              value={title}
-              onChangeText={setTitle}
-              placeholder="Cth: Kemas Dapur / Semak Invois"
-              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
-            />
-
-            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-              Penerangan (Pilihan)
-            </Text>
-            <TextInput
-              placeholderTextColor={colors.placeholder}
-              value={description}
-              onChangeText={setDescription}
-              multiline
-              numberOfLines={3}
-              textAlignVertical="top"
-              placeholder="Tambah nota atau butiran tugasan..."
-              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3.5 min-h-[68px]"
-            />
-
-            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-              Kekerapan
-            </Text>
-            <View className="flex-row gap-1.5 mb-3.5 flex-wrap">
-              {RECURRENCE_OPTIONS.map((opt) => {
+            {/* Frequency Segmented Tabs at the very top */}
+            <View className="flex-row p-1 rounded-xl bg-zinc-100 dark:bg-[#101012] border border-zinc-200/80 dark:border-[#242428] mb-4">
+              {recurrenceOptions.map((opt) => {
                 const active = recurrence === opt.value;
                 return (
                   <Pressable
                     key={opt.value}
                     onPress={() => setRecurrence(opt.value)}
-                    className={`px-3 py-1.5 rounded-lg border ${
+                    className={`flex-1 py-2 px-1.5 rounded-lg items-center justify-center ${
                       active
-                        ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
-                        : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200 dark:border-[#242428]'
+                        ? 'bg-white dark:bg-[#222227] border border-zinc-200/80 dark:border-[#2E2E36]'
+                        : ''
                     }`}
                   >
                     <Text
-                      className={`text-[14px] font-medium ${
+                      numberOfLines={1}
+                      className={`text-[13.5px] font-semibold ${
                         active
-                          ? 'text-white dark:text-[#0A0A0B]'
-                          : 'text-zinc-600 dark:text-zinc-300'
+                          ? 'text-zinc-900 dark:text-[#F4F4F5]'
+                          : 'text-zinc-500 dark:text-zinc-400'
                       }`}
                     >
                       {opt.label}
@@ -2109,13 +2219,44 @@ export function TasksScreen() {
               })}
             </View>
 
+            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+              {pick('Task Name', 'Nama Tugasan')}
+            </Text>
+            <TextInput
+              placeholderTextColor={colors.placeholder}
+              value={title}
+              onChangeText={setTitle}
+              placeholder={pick(
+                'e.g. Clean Kitchen / Review Invoices',
+                'cth. Kemas Dapur / Semak Invois'
+              )}
+              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
+            />
+
+            <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+              {pick('Description (Optional)', 'Penerangan (Pilihan)')}
+            </Text>
+            <TextInput
+              placeholderTextColor={colors.placeholder}
+              value={description}
+              onChangeText={setDescription}
+              multiline
+              numberOfLines={3}
+              textAlignVertical="top"
+              placeholder={pick(
+                'Add notes or task details...',
+                'Tambah nota atau butiran tugasan...'
+              )}
+              className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3.5 min-h-[68px]"
+            />
+
             {recurrence === 'weekly' ? (
               <View className="mb-3.5">
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                  Pilih Hari
+                  {pick('Select Days', 'Pilih Hari')}
                 </Text>
                 <View className="flex-row gap-1.5 flex-wrap">
-                  {WEEKDAY_OPTIONS.map((day) => {
+                  {weekdayOptions.map((day) => {
                     const selected = daysOfWeek.includes(day.value);
                     return (
                       <Pressable
@@ -2147,7 +2288,7 @@ export function TasksScreen() {
               <View className="mb-3.5">
                 <View className="flex-row items-center justify-between mb-1.5">
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                    Pilih Hari Dalam Bulan
+                    {pick('Select Days of Month', 'Pilih Tarikh Bulanan')}
                   </Text>
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
@@ -2189,19 +2330,19 @@ export function TasksScreen() {
             <View className="flex-row gap-3 mb-5">
               <View className="flex-1">
                 <TimePickerField
-                  label="Masa Mula"
+                  label={pick('Start Time', 'Masa Mula')}
                   value={startTime}
                   onChange={setStartTime}
-                  placeholder="Pilih masa mula"
+                  placeholder={pick('Select start time', 'Pilih masa mula')}
                 />
               </View>
 
               <View className="flex-1">
                 <TimePickerField
-                  label="Masa Tamat"
+                  label={pick('End Time', 'Masa Tamat')}
                   value={endTime}
                   onChange={setEndTime}
-                  placeholder="Pilih masa tamat"
+                  placeholder={pick('Select end time', 'Pilih masa tamat')}
                 />
               </View>
             </View>
@@ -2214,9 +2355,68 @@ export function TasksScreen() {
             ) : null}
       </FormModal>
 
+      {/* Frequency Filter Modal */}
+      <FormModal
+        visible={frequencyFilterModalVisible}
+        title={pick('Frequency', 'Kekerapan')}
+        onClose={() => setFrequencyFilterModalVisible(false)}
+      >
+        <View className="gap-2 pb-2">
+          {recurrenceOptions.map((opt) => {
+            const isSelected = recurrenceFilter === opt.value;
+            const count = recurrenceCounts[opt.value] ?? 0;
+            return (
+              <Pressable
+                key={opt.value}
+                onPress={() => {
+                  setRecurrenceFilter((prev) =>
+                    prev === opt.value ? 'all' : opt.value
+                  );
+                  setFrequencyFilterModalVisible(false);
+                }}
+                className={`px-3.5 py-3 rounded-xl border flex-row items-center justify-between ${
+                  isSelected
+                    ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                    : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200/80 dark:border-[#242428]'
+                }`}
+              >
+                <Text
+                  className={`text-[15px] ${
+                    isSelected
+                      ? 'font-semibold text-white dark:text-[#0A0A0B]'
+                      : 'font-medium text-zinc-900 dark:text-[#F4F4F5]'
+                  }`}
+                >
+                  {opt.label}
+                </Text>
+                <View className="flex-row items-center gap-2">
+                  <Text
+                    style={{ fontVariant: ['tabular-nums'] }}
+                    className={`text-[13px] font-medium ${
+                      isSelected
+                        ? 'text-zinc-300 dark:text-zinc-600'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    {count}
+                  </Text>
+                  {isSelected ? (
+                    <Check
+                      size={15}
+                      color={isDark ? '#0A0A0B' : '#FFFFFF'}
+                      strokeWidth={2.5}
+                    />
+                  ) : null}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </FormModal>
+
       <ConfirmDeleteModal
         visible={Boolean(pendingDelete)}
-        title={pendingDelete?.title ?? 'Sahkan Padam'}
+        title={pendingDelete?.title ?? pick('Confirm Delete', 'Sahkan Padam')}
         message={pendingDelete?.message ?? ''}
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => {

@@ -268,7 +268,7 @@ export function LeftSideDrawer({
         <Pressable
           onPress={animateClose}
           accessibilityRole="button"
-          accessibilityLabel="Tutup menu"
+          accessibilityLabel="Close menu"
           style={{ flex: 1 }}
         />
       </Animated.View>

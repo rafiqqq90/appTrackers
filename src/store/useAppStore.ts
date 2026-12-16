@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { Linking, Platform } from 'react-native';
 import { create } from 'zustand';
@@ -52,16 +53,21 @@ import type {
   Task,
   TaskCompletion,
   TaskFolder,
+  UserPaidTier,
 } from '../types/models';
 import { getLocalDateString } from '../utils/id';
 
 // Local user UUID placeholder until Supabase Auth is wired in Week 4
 const LOCAL_DEFAULT_USER_ID = '00000000-0000-4000-8000-000000000001';
+const PROFILE_STORAGE_KEY = 'myrutin_user_profile';
 
 interface AppStoreState {
   isReady: boolean;
   userId: string;
   authEmail: string | null;
+  profileName: string;
+  profileAvatarUrl: string | null;
+  userPaidTier: UserPaidTier;
   isCloudConnected: boolean;
   isOnline: boolean;
   syncState: SyncState;
@@ -87,7 +93,8 @@ interface AppStoreState {
   signInCloud: (email: string, password: string) => Promise<void>;
   signUpCloud: (email: string, password: string) => Promise<string>;
   signOutCloud: () => Promise<void>;
-  triggerSync: () => Promise<void>;
+  updateUserProfile: (name: string, avatarUrl: string | null) => Promise<void>;
+  triggerSync: (options?: { forceFullPull?: boolean }) => Promise<void>;
 
   addTaskFolder: (input: Omit<CreateTaskFolderInput, 'userId'>) => void;
   updateTaskFolder: (id: string, input: UpdateTaskFolderInput) => void;
@@ -134,6 +141,9 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   isReady: false,
   userId: LOCAL_DEFAULT_USER_ID,
   authEmail: null,
+  profileName: '',
+  profileAvatarUrl: null,
+  userPaidTier: 'free',
   isCloudConnected: false,
   isOnline: true,
   syncState: 'synced',
@@ -154,6 +164,24 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     initializeDatabase();
     get().refreshAll();
     set({ isReady: true });
+    void AsyncStorage.getItem(PROFILE_STORAGE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as {
+          name?: string;
+          avatarUrl?: string | null;
+          paid?: UserPaidTier;
+        };
+        set((state) => ({
+          profileName: parsed.name || state.profileName,
+          profileAvatarUrl:
+            parsed.avatarUrl !== undefined ? parsed.avatarUrl : state.profileAvatarUrl,
+          userPaidTier: parsed.paid || state.userPaidTier,
+        }));
+      })
+      .catch(() => {
+        // ignore profile load error
+      });
   },
 
   refreshAll: () => {
@@ -203,14 +231,62 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
     let unsubscribeRealtime: (() => void) | null = null;
 
-    const activateUser = (uid: string, email: string | null) => {
+    const activateUser = (
+      uid: string,
+      email: string | null,
+      metadata?: Record<string, any>
+    ) => {
       localSyncAdapter.adoptLocalDataForUser(LOCAL_DEFAULT_USER_ID, uid);
-      set({
+      const metaName =
+        (typeof metadata?.full_name === 'string' && metadata.full_name.trim()) ||
+        (typeof metadata?.name === 'string' && metadata.name.trim()) ||
+        (email ? email.split('@')[0] : '');
+      const metaAvatar =
+        (typeof metadata?.avatar_url === 'string' && metadata.avatar_url) ||
+        (typeof metadata?.picture === 'string' && metadata.picture) ||
+        null;
+      set((state) => ({
         userId: uid,
         authEmail: email,
+        profileName: state.profileName || metaName,
+        profileAvatarUrl: state.profileAvatarUrl ?? metaAvatar,
         isCloudConnected: true,
-      });
+      }));
       get().refreshAll();
+
+      // Sync / ensure public.users row and read `paid` tier ('free' | 'premium' | ...)
+      void (async () => {
+        try {
+          const { data: existingUser } = await supabase
+            .from('users')
+            .select('paid, full_name, avatar_url')
+            .eq('id', uid)
+            .maybeSingle();
+
+          if (existingUser) {
+            const nextPaid: UserPaidTier =
+              typeof existingUser.paid === 'string' && existingUser.paid.trim()
+                ? existingUser.paid.trim()
+                : 'free';
+            set((state) => ({
+              userPaidTier: nextPaid,
+              profileName: state.profileName || existingUser.full_name || metaName,
+              profileAvatarUrl: state.profileAvatarUrl ?? existingUser.avatar_url ?? metaAvatar,
+            }));
+          } else {
+            await supabase.from('users').insert({
+              id: uid,
+              email,
+              full_name: metaName || null,
+              avatar_url: metaAvatar,
+              paid: 'free',
+            });
+            set({ userPaidTier: 'free' });
+          }
+        } catch {
+          // ignore if public.users table not yet migrated on Supabase
+        }
+      })();
 
       if (unsubscribeRealtime) {
         unsubscribeRealtime();
@@ -220,7 +296,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       });
 
       if (get().isOnline) {
-        void get().triggerSync();
+        void get().triggerSync({ forceFullPull: true }).catch(() => {});
       }
     };
 
@@ -232,6 +308,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       set({
         userId: LOCAL_DEFAULT_USER_ID,
         authEmail: null,
+        userPaidTier: 'free',
         isCloudConnected: false,
       });
       get().refreshAll();
@@ -240,14 +317,14 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     void supabase.auth.getSession().then(({ data }) => {
       const user = data.session?.user;
       if (user) {
-        activateUser(user.id, user.email ?? null);
+        activateUser(user.id, user.email ?? null, user.user_metadata);
       }
     });
 
     const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
       const user = session?.user;
       if (user) {
-        activateUser(user.id, user.email ?? null);
+        activateUser(user.id, user.email ?? null, user.user_metadata);
       } else {
         deactivateUser();
       }
@@ -308,7 +385,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   signInWithGoogleCloud: async () => {
     const supabase = getSupabaseClient();
     if (!supabase) {
-      throw new Error('Tetapan Supabase URL & Anon Key belum diisi.');
+      throw new Error('Supabase URL & Anon Key are not configured.');
     }
 
     if (Platform.OS === 'web') {
@@ -338,7 +415,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   signInCloud: async (email: string, password: string) => {
     const supabase = getSupabaseClient();
     if (!supabase) {
-      throw new Error('Tetapan Supabase URL & Anon Key belum diisi.');
+      throw new Error('Supabase URL & Anon Key are not configured.');
     }
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
@@ -360,7 +437,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   signUpCloud: async (email: string, password: string) => {
     const supabase = getSupabaseClient();
     if (!supabase) {
-      throw new Error('Tetapan Supabase URL & Anon Key belum diisi.');
+      throw new Error('Supabase URL & Anon Key are not configured.');
     }
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
@@ -376,9 +453,9 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       });
       get().refreshAll();
       await get().triggerSync();
-      return 'Akaun didaftarkan & terus disambung.';
+      return 'Account created & connected.';
     }
-    return 'Akaun dicipta. Semak emel anda untuk pengesahan.';
+    return 'Account created. Check your email to verify.';
   },
 
   signOutCloud: async () => {
@@ -389,12 +466,47 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({
       userId: LOCAL_DEFAULT_USER_ID,
       authEmail: null,
+      userPaidTier: 'free',
       isCloudConnected: false,
     });
     get().refreshAll();
   },
 
-  triggerSync: async () => {
+  updateUserProfile: async (name, avatarUrl) => {
+    const cleanName = name.trim();
+    const currentPaid = get().userPaidTier;
+    set({
+      profileName: cleanName,
+      profileAvatarUrl: avatarUrl,
+    });
+    await AsyncStorage.setItem(
+      PROFILE_STORAGE_KEY,
+      JSON.stringify({ name: cleanName, avatarUrl, paid: currentPaid })
+    ).catch(() => {});
+
+    const supabase = getSupabaseClient();
+    const uid = get().userId;
+    if (supabase && get().isCloudConnected) {
+      try {
+        await supabase.auth.updateUser({
+          data: {
+            full_name: cleanName,
+          },
+        });
+        await supabase
+          .from('users')
+          .update({
+            full_name: cleanName || null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', uid);
+      } catch {
+        // keep local profile even if remote metadata update fails
+      }
+    }
+  },
+
+  triggerSync: async (options) => {
     get().refreshAll();
     const minSpin = new Promise((resolve) => setTimeout(resolve, 1600));
 
@@ -408,7 +520,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({ syncState: 'syncing' });
     try {
       const [result] = await Promise.all([
-        syncService.runDeltaSync(get().userId),
+        syncService.runDeltaSync(get().userId, options),
         minSpin,
       ]);
       get().refreshAll();
@@ -416,9 +528,15 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         syncState: 'synced',
         lastSyncedAt: result.syncedAt,
       });
-    } catch {
+      if (options?.forceFullPull && result.errors.length > 0) {
+        throw new Error(result.errors[0]);
+      }
+    } catch (err) {
       await minSpin;
       set({ syncState: get().isOnline ? 'synced' : 'offline' });
+      if (options?.forceFullPull) {
+        throw err;
+      }
     }
   },
 

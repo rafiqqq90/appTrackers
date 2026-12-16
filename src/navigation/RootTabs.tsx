@@ -16,11 +16,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BookOpen,
   CalendarCheck2,
+  Check,
   CheckSquare,
   Cloud,
+  Globe,
   Menu,
   Wallet,
 } from 'lucide-react-native';
+import { FormModal } from '../components/FormModal';
+import { LANGUAGE_OPTIONS, useLanguage } from '../i18n/useLanguage';
 import { DiaryScreen } from '../screens/DiaryScreen';
 import { SubscriptionsScreen } from '../screens/SubscriptionsScreen';
 import { TasksScreen } from '../screens/TasksScreen';
@@ -31,16 +35,16 @@ import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
 export type RootTabParamList = {
-  'Hari Ini': undefined;
-  Tugasan: undefined;
-  Kewangan:
+  Today: undefined;
+  Tasks: undefined;
+  Finance:
     | {
         section?: 'pendapatan' | 'perbelanjaan' | 'hutang' | 'analitik';
-        tab?: 'komitmen' | 'perbelanjaan';
+        tab?: 'komitmen' | 'perbelanjaan' | 'loan';
         debtTab?: 'memberi' | 'berhutang';
       }
     | undefined;
-  Nota: undefined;
+  Notes: undefined;
 };
 
 const Tab = createBottomTabNavigator<RootTabParamList>();
@@ -169,6 +173,8 @@ function SidebarTabBar({
   onToggleCollapse: () => void;
 }) {
   const { isDark, colors } = useThemeColors();
+  const { language, currentOption, setLanguage, pick } = useLanguage();
+  const [languageModalVisible, setLanguageModalVisible] = useState(false);
   const { isDesktop, iconMd, navIcon } = useResponsive();
   const insets = useSafeAreaInsets();
   const isCloudConnected = useAppStore((s) => s.isCloudConnected);
@@ -297,13 +303,94 @@ function SidebarTabBar({
         </View>
       </View>
 
-      {/* Bottom Left Desktop Backup Button */}
+      {/* Bottom Left Desktop Language & Backup Buttons */}
       {isDesktop ? (
-        <View className="pt-3 border-t border-black/5 dark:border-white/5">
+        <View className="pt-3 border-t border-black/5 dark:border-white/5 gap-2">
+          <Pressable
+            onPress={() => setLanguageModalVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel={pick('Switch language', 'Tukar bahasa')}
+            className={`rounded-xl flex-row items-center bg-zinc-100 dark:bg-[#18181C] border border-zinc-200/80 dark:border-[#242428] hover:bg-zinc-200/70 dark:hover:bg-[#222228] ${
+              collapsed
+                ? 'h-11 lg:h-12 justify-center px-0'
+                : 'py-2.5 lg:py-3 px-3 lg:px-3.5 gap-3'
+            }`}
+          >
+            <Globe
+              size={navIcon}
+              color={colors.iconStrong}
+              strokeWidth={1.9}
+            />
+            {!collapsed ? (
+              <View className="flex-row items-center justify-between flex-1 min-w-0">
+                <Text
+                  numberOfLines={1}
+                  className="text-[13.5px] lg:text-[14px] font-medium text-zinc-700 dark:text-zinc-200"
+                >
+                  {pick('Language', 'Bahasa')}
+                </Text>
+                <Text className="text-[12px] font-semibold text-zinc-500 dark:text-zinc-400">
+                  {currentOption.shortCode}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
+
+          <FormModal
+            visible={languageModalVisible}
+            title={pick('Language', 'Bahasa')}
+            onClose={() => setLanguageModalVisible(false)}
+            fullHeight={false}
+          >
+            <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl overflow-hidden">
+              {LANGUAGE_OPTIONS.map((opt, idx) => {
+                const active = language === opt.code;
+                return (
+                  <Pressable
+                    key={opt.code}
+                    onPress={() => {
+                      setLanguage(opt.code);
+                      setLanguageModalVisible(false);
+                    }}
+                    className={`px-3.5 py-3 flex-row items-center justify-between gap-3 ${
+                      idx > 0 ? 'border-t border-black/5 dark:border-white/5' : ''
+                    } ${active ? 'bg-zinc-900 dark:bg-[#F4F4F5]' : ''}`}
+                  >
+                    <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
+                      <Text
+                        className={`text-[15px] ${
+                          active
+                            ? 'font-semibold text-white dark:text-[#0A0A0B]'
+                            : 'font-medium text-zinc-900 dark:text-[#F4F4F5]'
+                        }`}
+                      >
+                        {opt.nativeName}
+                      </Text>
+                      {opt.name !== opt.nativeName ? (
+                        <Text
+                          className={`text-[12.5px] ${
+                            active
+                              ? 'text-zinc-300 dark:text-zinc-600'
+                              : 'text-zinc-400 dark:text-zinc-500'
+                          }`}
+                        >
+                          {opt.name}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {active ? (
+                      <Check size={16} color="#10B981" strokeWidth={2.5} />
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </FormModal>
+
           <Pressable
             onPress={requestOpenBackupModal}
             accessibilityRole="button"
-            accessibilityLabel="Backup dan Pulih Data"
+            accessibilityLabel={pick('Backup and Restore Data', 'Backup dan Pulih Data')}
             className={`rounded-xl flex-row items-center bg-zinc-100 dark:bg-[#18181C] border border-zinc-200/80 dark:border-[#242428] hover:bg-zinc-200/70 dark:hover:bg-[#222228] ${
               collapsed
                 ? 'h-11 lg:h-12 justify-center px-0'
@@ -336,6 +423,8 @@ function SidebarTabBar({
  */
 function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const { isDark, colors } = useThemeColors();
+  const { language, currentOption, setLanguage, pick } = useLanguage();
+  const [languageModalVisible, setLanguageModalVisible] = useState(false);
   const insets = useSafeAreaInsets();
   const bottomOffset = Math.max(insets.bottom, 12);
 
@@ -690,6 +779,7 @@ export function RootTabs() {
   const { width } = useWindowDimensions();
   const isWide = width >= WIDE_BREAKPOINT;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const { pick } = useLanguage();
 
   return (
     <Tab.Navigator
@@ -710,9 +800,10 @@ export function RootTabs() {
       }}
     >
       <Tab.Screen
-        name="Hari Ini"
+        name="Today"
         component={TodayScreen}
         options={{
+          tabBarLabel: pick('Today', 'Hari Ini'),
           tabBarIcon: ({ focused, color, size }) => (
             <CalendarCheck2
               color={color}
@@ -723,9 +814,10 @@ export function RootTabs() {
         }}
       />
       <Tab.Screen
-        name="Tugasan"
+        name="Tasks"
         component={TasksScreen}
         options={{
+          tabBarLabel: pick('Tasks', 'Tugasan'),
           tabBarIcon: ({ focused, color, size }) => (
             <CheckSquare
               color={color}
@@ -736,9 +828,10 @@ export function RootTabs() {
         }}
       />
       <Tab.Screen
-        name="Kewangan"
+        name="Finance"
         component={SubscriptionsScreen}
         options={{
+          tabBarLabel: pick('Finance', 'Kewangan'),
           tabBarIcon: ({ focused, color, size }) => (
             <Wallet
               color={color}
@@ -749,9 +842,10 @@ export function RootTabs() {
         }}
       />
       <Tab.Screen
-        name="Nota"
+        name="Notes"
         component={DiaryScreen}
         options={{
+          tabBarLabel: pick('Notes', 'Nota'),
           tabBarIcon: ({ focused, color, size }) => (
             <BookOpen
               color={color}

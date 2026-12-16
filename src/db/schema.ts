@@ -1,6 +1,19 @@
 import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
+ * 00. Jadual users (profil & tier langganan: 'free' | 'premium' | dll.)
+ */
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  email: text('email'),
+  full_name: text('full_name'),
+  avatar_url: text('avatar_url'),
+  paid: text('paid').notNull().default('free'),
+  created_at: text('created_at').notNull(),
+  updated_at: text('updated_at').notNull(),
+});
+
+/**
  * 0. Jadual task_folders (menyokong folder & subfolder bertingkat)
  */
 export const taskFolders = sqliteTable('task_folders', {

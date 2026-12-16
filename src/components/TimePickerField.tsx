@@ -248,10 +248,10 @@ export function TimePickerField({
             <View className="flex-row items-center justify-between mb-3">
               <View>
                 <Text className="text-[17px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                  {label ? `Pilih ${label}` : 'Pilih Masa'}
+                  {label ? `Select ${label}` : 'Select Time'}
                 </Text>
                 <Text className="text-[13px] text-zinc-400 dark:text-zinc-500 mt-0.5">
-                  Pilih jam &amp; minit
+                  Select hour &amp; minute
                 </Text>
               </View>
 
@@ -260,7 +260,7 @@ export function TimePickerField({
                 className="px-2.5 py-1.5 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A30]"
               >
                 <Text className="text-[14px] font-medium text-zinc-700 dark:text-zinc-200">
-                  Sekarang
+                  Now
                 </Text>
               </Pressable>
             </View>
@@ -268,11 +268,11 @@ export function TimePickerField({
             {/* Column Labels */}
             <View className="flex-row items-center mb-1 px-4">
               <Text className="flex-1 text-center text-[13px] font-medium text-zinc-400 dark:text-zinc-500">
-                Jam
+                Hour
               </Text>
               <View className="w-6" />
               <Text className="flex-1 text-center text-[13px] font-medium text-zinc-400 dark:text-zinc-500">
-                Minit
+                Minute
               </Text>
             </View>
 
@@ -332,7 +332,7 @@ export function TimePickerField({
                   className="px-4 py-3 rounded-xl bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center"
                 >
                   <Text className="text-[14px] font-semibold text-zinc-600 dark:text-zinc-300">
-                    Batal
+                    Cancel
                   </Text>
                 </Pressable>
               )}
@@ -345,7 +345,7 @@ export function TimePickerField({
                   style={{ fontVariant: ['tabular-nums'] }}
                   className="text-[15.5px] font-semibold text-white dark:text-[#0A0A0B]"
                 >
-                  Pilih {formatTime(draftHour, draftMinute)}
+                  Select {formatTime(draftHour, draftMinute)}
                 </Text>
               </Pressable>
             </View>

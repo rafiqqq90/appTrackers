@@ -4,6 +4,7 @@ import {
   useModalBackdropStore,
   type ActiveConfirmDialog,
 } from '../theme/useModalBackdrop';
+import { useLanguage } from '../i18n/useLanguage';
 import { useThemeColors } from '../theme/useTheme';
 
 interface ConfirmDeleteModalProps {
@@ -28,6 +29,7 @@ export function ConfirmDeleteCard({
   onConfirm,
 }: ActiveConfirmDialog) {
   const { colors } = useThemeColors();
+  const { pick } = useLanguage();
 
   return (
     <Pressable
@@ -71,7 +73,7 @@ export function ConfirmDeleteCard({
             className="flex-1 py-2.5 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200 dark:border-[#2A2A30] items-center"
           >
             <Text className="text-[14px] md:text-[15px] font-semibold text-zinc-700 dark:text-zinc-300">
-              Batal
+              {pick('Cancel', 'Batal')}
             </Text>
           </Pressable>
 
@@ -93,10 +95,12 @@ export function ConfirmDeleteModal({
   visible,
   title,
   message,
-  confirmLabel = 'Ya, Padam',
+  confirmLabel,
   onCancel,
   onConfirm,
 }: ConfirmDeleteModalProps) {
+  const { pick } = useLanguage();
+  const resolvedConfirmLabel = confirmLabel ?? pick('Yes, Delete', 'Ya, Padam');
   const openCount = useModalBackdropStore((s) => s.openCount);
   const setActiveConfirm = useModalBackdropStore((s) => s.setActiveConfirm);
 
@@ -113,7 +117,7 @@ export function ConfirmDeleteModal({
       setActiveConfirm({
         title,
         message,
-        confirmLabel,
+        confirmLabel: resolvedConfirmLabel,
         onCancel: () => onCancelRef.current(),
         onConfirm: () => onConfirmRef.current(),
       });
@@ -124,7 +128,7 @@ export function ConfirmDeleteModal({
     if (!visible) {
       setActiveConfirm(null);
     }
-  }, [visible, hostInsideSheet, title, message, confirmLabel, setActiveConfirm]);
+      }, [visible, hostInsideSheet, title, message, resolvedConfirmLabel, setActiveConfirm]);
 
   if (!visible || hostInsideSheet) {
     return null;
@@ -141,7 +145,7 @@ export function ConfirmDeleteModal({
       <ConfirmDeleteCard
         title={title}
         message={message}
-        confirmLabel={confirmLabel}
+        confirmLabel={resolvedConfirmLabel}
         onCancel={onCancel}
         onConfirm={onConfirm}
       />

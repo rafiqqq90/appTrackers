@@ -5,33 +5,33 @@ import { FormModal } from './FormModal';
 import { useThemeColors } from '../theme/useTheme';
 
 export const MONTH_FULL_NAMES = [
-  'Januari',
-  'Februari',
-  'Mac',
+  'January',
+  'February',
+  'March',
   'April',
-  'Mei',
-  'Jun',
-  'Julai',
-  'Ogos',
+  'May',
+  'June',
+  'July',
+  'August',
   'September',
-  'Oktober',
+  'October',
   'November',
-  'Disember',
+  'December',
 ];
 
 const MONTH_SHORT_NAMES = [
   'Jan',
   'Feb',
-  'Mac',
+  'Mar',
   'Apr',
-  'Mei',
+  'May',
   'Jun',
   'Jul',
-  'Ogo',
+  'Aug',
   'Sep',
-  'Okt',
+  'Oct',
   'Nov',
-  'Dis',
+  'Dec',
 ];
 
 interface MonthYearSelectorProps {
@@ -111,7 +111,7 @@ export function MonthYearSelector({
         <Pressable
           onPress={goPrevMonth}
           accessibilityRole="button"
-          accessibilityLabel="Bulan sebelumnya"
+          accessibilityLabel="Previous month"
           className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A32] items-center justify-center"
         >
           <ChevronLeft size={16} color={colors.iconStrong} />
@@ -120,7 +120,7 @@ export function MonthYearSelector({
         <Pressable
           onPress={() => setPickerVisible(true)}
           accessibilityRole="button"
-          accessibilityLabel="Pilih bulan dan tahun"
+          accessibilityLabel="Select month and year"
           className="items-center px-3 py-1 rounded-lg active:bg-zinc-100 dark:active:bg-[#1C1C1F]"
         >
           <View className="flex-row items-center gap-2">
@@ -139,7 +139,7 @@ export function MonthYearSelector({
         <Pressable
           onPress={goNextMonth}
           accessibilityRole="button"
-          accessibilityLabel="Bulan seterusnya"
+          accessibilityLabel="Next month"
           className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A32] items-center justify-center"
         >
           <ChevronRight size={16} color={colors.iconStrong} />
@@ -148,7 +148,7 @@ export function MonthYearSelector({
 
       <FormModal
         visible={pickerVisible}
-        title={selectingYear ? 'Pilih Tahun' : 'Pilih Bulan & Tahun'}
+        title={selectingYear ? 'Select Year' : 'Select Month & Year'}
         onClose={() => setPickerVisible(false)}
         fullHeight={false}
         scrollable={false}
@@ -170,7 +170,7 @@ export function MonthYearSelector({
             onPress={toggleYearPicker}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Tukar mod pilih tahun"
+            accessibilityLabel="Toggle year picker"
             className="px-3 py-1"
           >
             <Text
@@ -275,7 +275,7 @@ export function MonthYearSelector({
           className="py-2.5 rounded-xl bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200 dark:border-[#2A2A32] items-center"
         >
           <Text className="text-[14px] font-medium text-zinc-700 dark:text-zinc-300">
-            Bulan Ini ({MONTH_FULL_NAMES[currentMonth]} {currentYear})
+            This Month ({MONTH_FULL_NAMES[currentMonth]} {currentYear})
           </Text>
         </Pressable>
       </FormModal>

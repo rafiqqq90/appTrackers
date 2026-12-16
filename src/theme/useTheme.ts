@@ -1,32 +1,29 @@
-import { colorScheme, useColorScheme } from 'nativewind';
+import { colorScheme } from 'nativewind';
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { themeStorage } from './themeStorage';
 
-export type ThemeMode = 'light' | 'dark' | 'system';
-
-const MODES: ThemeMode[] = ['light', 'dark', 'system'];
-
-function readStoredMode(): ThemeMode {
-  const stored = themeStorage.get();
-  return MODES.includes(stored as ThemeMode) ? (stored as ThemeMode) : 'dark';
-}
+export type ThemeMode = 'dark';
 
 interface ThemeState {
   mode: ThemeMode;
-  setMode: (mode: ThemeMode) => void;
-  cycleMode: () => void;
+  setMode: (mode?: ThemeMode) => void;
 }
 
-export const useThemeStore = create<ThemeState>((set, get) => ({
+function applyDarkScheme() {
+  colorScheme.set('dark');
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    document.documentElement.classList.add('dark');
+    document.documentElement.style.colorScheme = 'dark';
+  }
+}
+
+export const useThemeStore = create<ThemeState>((set) => ({
   mode: 'dark',
-  setMode: (mode) => {
-    colorScheme.set(mode);
-    themeStorage.set(mode);
-    set({ mode });
-  },
-  cycleMode: () => {
-    const next = MODES[(MODES.indexOf(get().mode) + 1) % MODES.length];
-    get().setMode(next);
+  setMode: () => {
+    applyDarkScheme();
+    themeStorage.set('dark');
+    set({ mode: 'dark' });
   },
 }));
 
@@ -35,28 +32,7 @@ export function initializeTheme() {
   useThemeStore.getState().setMode('dark');
 }
 
-const lightColors = {
-  primary: '#18181B',
-  accent: '#6366F1',
-  tabActive: '#18181B',
-  tabActiveIcon: '#5B67E0',
-  icon: '#71717A',
-  iconStrong: '#3F3F46',
-  iconMuted: '#A1A1AA',
-  background: '#F7F7F8',
-  card: '#FFFFFF',
-  elevated: '#F1F1F3',
-  border: '#E4E4E7',
-  tabBarBg: 'rgba(247, 247, 248, 0.85)',
-  tabBarBorder: 'rgba(0, 0, 0, 0.07)',
-  text: '#18181B',
-  danger: '#DC2626',
-  warning: '#D97706',
-  success: '#10B981',
-  placeholder: '#A1A1AA',
-};
-
-const darkColors: typeof lightColors = {
+const darkColors = {
   primary: '#F4F4F5',
   accent: '#939BF5',
   tabActive: '#FFFFFF',
@@ -77,9 +53,9 @@ const darkColors: typeof lightColors = {
   placeholder: '#52525B',
 };
 
-export type ThemeColors = typeof lightColors;
+export type ThemeColors = typeof darkColors;
 
-/** Resolved colors for places that need raw values (icons, navigation, SVG, etc). */
+/** Resolved dark-mode colors for places that need raw values (icons, navigation, SVG, etc). */
 export function useThemeColors() {
-  return { isDark: true, colors: darkColors };
+  return { isDark: true as const, colors: darkColors };
 }

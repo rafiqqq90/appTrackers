@@ -58,40 +58,40 @@ export interface FilteredFinanceReport {
 }
 
 const MONTH_FULL_NAMES = [
-  'Januari',
-  'Februari',
-  'Mac',
+  'January',
+  'February',
+  'March',
   'April',
-  'Mei',
-  'Jun',
-  'Julai',
-  'Ogos',
+  'May',
+  'June',
+  'July',
+  'August',
   'September',
-  'Oktober',
+  'October',
   'November',
-  'Disember',
+  'December',
 ];
 
 const MONTH_SHORT_NAMES = [
   'Jan',
   'Feb',
-  'Mac',
+  'Mar',
   'Apr',
-  'Mei',
+  'May',
   'Jun',
   'Jul',
-  'Ogo',
+  'Aug',
   'Sep',
-  'Okt',
+  'Oct',
   'Nov',
-  'Dis',
+  'Dec',
 ];
 
 const CYCLE_LABEL: Record<BillingCycle, string> = {
-  weekly: 'Mingguan',
-  monthly: 'Bulanan',
-  quarterly: 'Suku Tahun',
-  yearly: 'Tahunan',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
 };
 
 function toYearMonth(year: number, monthIndex: number): string {
@@ -153,7 +153,7 @@ export function filterFinanceForExport(
       fileSlug = toYearMonth(period.year, effectiveMonths[0]);
     } else {
       periodLabel = `${effectiveMonths.map((m) => MONTH_SHORT_NAMES[m]).join(', ')} ${period.year}`;
-      fileSlug = `${period.year}-bulan-${effectiveMonths.map((m) => m + 1).join('-')}`;
+      fileSlug = `${period.year}-months-${effectiveMonths.map((m) => m + 1).join('-')}`;
     }
   } else if (period.type === 'quarter') {
     const startMonth = (period.quarter - 1) * 3;
@@ -161,13 +161,13 @@ export function filterFinanceForExport(
     monthKeys = qMonths.map((m) => toYearMonth(period.year, m));
     const keySet = new Set(monthKeys);
     matchDate = (iso) => keySet.has(iso.slice(0, 7));
-    periodLabel = `Suku Tahun Q${period.quarter} ${period.year} (${MONTH_SHORT_NAMES[startMonth]}–${MONTH_SHORT_NAMES[startMonth + 2]})`;
+    periodLabel = `Q${period.quarter} ${period.year} (${MONTH_SHORT_NAMES[startMonth]}–${MONTH_SHORT_NAMES[startMonth + 2]})`;
     fileSlug = `${period.year}-Q${period.quarter}`;
   } else if (period.type === 'year') {
     monthKeys = Array.from({ length: 12 }, (_, m) => toYearMonth(period.year, m));
     const yearPrefix = `${period.year}-`;
     matchDate = (iso) => iso.startsWith(yearPrefix);
-    periodLabel = `Tahun ${period.year}`;
+    periodLabel = `Year ${period.year}`;
     fileSlug = `${period.year}`;
   } else if (period.type === 'custom') {
     const start =
@@ -195,8 +195,8 @@ export function filterFinanceForExport(
       allMonthSet.add(getLocalDateString().slice(0, 7));
     }
     monthKeys = Array.from(allMonthSet).sort();
-    periodLabel = 'Semua Rekod';
-    fileSlug = `semua-${getLocalDateString()}`;
+    periodLabel = 'All Records';
+    fileSlug = `all-${getLocalDateString()}`;
   }
 
   const filteredIncomes = data.incomes
@@ -266,7 +266,7 @@ export function filterFinanceForExport(
 
   return {
     periodLabel,
-    fileName: `laporan-kewangan-${fileSlug}.xls`,
+    fileName: `finance-report-${fileSlug}.xls`,
     incomes: filteredIncomes,
     subscriptions: filteredSubs,
     expenses: filteredExpenses,
@@ -330,59 +330,59 @@ function renderWorksheet(
 export function buildFinanceExcelXml(report: FilteredFinanceReport): string {
   const exportedDate = formatDisplayDate(getLocalDateString());
 
-  // 1. Ringkasan Sheet
+  // 1. Summary Sheet
   const summaryRows: CellSpec[][] = [
-    [{ type: 'String', value: 'LAPORAN KEWANGAN — BolehBoss', style: 'Title' }],
+    [{ type: 'String', value: 'FINANCE REPORT — BolehBoss', style: 'Title' }],
     [
-      { type: 'String', value: 'Tempoh', style: 'Label' },
+      { type: 'String', value: 'Period', style: 'Label' },
       { type: 'String', value: report.periodLabel },
     ],
     [
-      { type: 'String', value: 'Tarikh Eksport', style: 'Label' },
+      { type: 'String', value: 'Export Date', style: 'Label' },
       { type: 'String', value: exportedDate },
     ],
     [],
     [
-      { type: 'String', value: 'Ringkasan Keseluruhan', style: 'Header' },
-      { type: 'String', value: 'Jumlah (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Overall Summary', style: 'Header' },
+      { type: 'String', value: 'Amount (RM)', style: 'HeaderRight' },
     ],
     [
-      { type: 'String', value: 'Jumlah Pendapatan' },
+      { type: 'String', value: 'Total Income' },
       { type: 'Number', value: report.totals.incomeTotal, style: 'Currency' },
     ],
     [
-      { type: 'String', value: 'Anggaran Komitmen Tetap' },
+      { type: 'String', value: 'Estimated Fixed Commitments' },
       { type: 'Number', value: report.totals.commitmentTotal, style: 'Currency' },
     ],
     [
-      { type: 'String', value: 'Jumlah Perbelanjaan' },
+      { type: 'String', value: 'Total Expenses' },
       { type: 'Number', value: report.totals.expenseTotal, style: 'Currency' },
     ],
     [
-      { type: 'String', value: 'Jumlah Pengeluaran (Komitmen + Perbelanjaan)' },
+      { type: 'String', value: 'Total Outflow (Commitments + Expenses)' },
       { type: 'Number', value: report.totals.outflowTotal, style: 'Currency' },
     ],
     [
-      { type: 'String', value: 'Baki Bersih', style: 'TotalLabel' },
+      { type: 'String', value: 'Net Balance', style: 'TotalLabel' },
       { type: 'Number', value: report.totals.netBalance, style: 'TotalCurrency' },
     ],
     [],
     [
-      { type: 'String', value: 'Baki Memberi Hutang (Belum Selesai)' },
+      { type: 'String', value: 'Lent Balance (Unsettled)' },
       { type: 'Number', value: report.totals.debtGivenRemaining, style: 'Currency' },
     ],
     [
-      { type: 'String', value: 'Baki Berhutang (Belum Selesai)' },
+      { type: 'String', value: 'Owed Balance (Unsettled)' },
       { type: 'Number', value: report.totals.debtTakenRemaining, style: 'Currency' },
     ],
     [],
     [
-      { type: 'String', value: 'Bulan', style: 'Header' },
-      { type: 'String', value: 'Pendapatan (RM)', style: 'HeaderRight' },
-      { type: 'String', value: 'Komitmen (RM)', style: 'HeaderRight' },
-      { type: 'String', value: 'Perbelanjaan (RM)', style: 'HeaderRight' },
-      { type: 'String', value: 'Pengeluaran (RM)', style: 'HeaderRight' },
-      { type: 'String', value: 'Baki Bersih (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Month', style: 'Header' },
+      { type: 'String', value: 'Income (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Commitments (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Expenses (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Outflow (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Net Balance (RM)', style: 'HeaderRight' },
     ],
     ...report.monthlyBreakdown.map((m): CellSpec[] => [
       { type: 'String', value: m.monthLabel },
@@ -394,14 +394,14 @@ export function buildFinanceExcelXml(report: FilteredFinanceReport): string {
     ]),
   ];
 
-  // 2. Pendapatan Sheet
+  // 2. Income Sheet
   const incomeRows: CellSpec[][] = [
     [
-      { type: 'String', value: 'Tarikh', style: 'Header' },
-      { type: 'String', value: 'Sumber', style: 'Header' },
-      { type: 'String', value: 'Kategori', style: 'Header' },
-      { type: 'String', value: 'Jumlah (RM)', style: 'HeaderRight' },
-      { type: 'String', value: 'Catatan', style: 'Header' },
+      { type: 'String', value: 'Date', style: 'Header' },
+      { type: 'String', value: 'Source', style: 'Header' },
+      { type: 'String', value: 'Category', style: 'Header' },
+      { type: 'String', value: 'Amount (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Notes', style: 'Header' },
     ],
     ...report.incomes.map((inc): CellSpec[] => [
       { type: 'String', value: formatDisplayDate(inc.incomeDate) },
@@ -411,7 +411,7 @@ export function buildFinanceExcelXml(report: FilteredFinanceReport): string {
       { type: 'String', value: inc.notes ?? '' },
     ]),
     [
-      { type: 'String', value: 'JUMLAH', style: 'TotalLabel' },
+      { type: 'String', value: 'TOTAL', style: 'TotalLabel' },
       { type: 'String', value: '', style: 'TotalLabel' },
       { type: 'String', value: '', style: 'TotalLabel' },
       { type: 'Number', value: report.totals.incomeTotal, style: 'TotalCurrency' },
@@ -419,16 +419,16 @@ export function buildFinanceExcelXml(report: FilteredFinanceReport): string {
     ],
   ];
 
-  // 3. Komitmen Sheet
+  // 3. Commitments Sheet
   const subRows: CellSpec[][] = [
     [
-      { type: 'String', value: 'Nama Komitmen', style: 'Header' },
-      { type: 'String', value: 'Kitaran', style: 'Header' },
-      { type: 'String', value: 'Jumlah Bil (RM)', style: 'HeaderRight' },
-      { type: 'String', value: 'Anggaran Bulanan (RM)', style: 'HeaderRight' },
-      { type: 'String', value: 'Tarikh Mula', style: 'Header' },
-      { type: 'String', value: 'Tarikh Tamat', style: 'Header' },
-      { type: 'String', value: 'Kaedah Bayaran', style: 'Header' },
+      { type: 'String', value: 'Commitment', style: 'Header' },
+      { type: 'String', value: 'Cycle', style: 'Header' },
+      { type: 'String', value: 'Bill Amount (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Monthly Est. (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Start Date', style: 'Header' },
+      { type: 'String', value: 'End Date', style: 'Header' },
+      { type: 'String', value: 'Payment Method', style: 'Header' },
       { type: 'String', value: 'Status', style: 'Header' },
     ],
     ...report.subscriptions.map((sub): CellSpec[] => [
@@ -442,32 +442,35 @@ export function buildFinanceExcelXml(report: FilteredFinanceReport): string {
       },
       {
         type: 'String',
-        value: sub.startDate ? formatDisplayDate(sub.startDate) : 'Sentiasa ada',
+        value: sub.startDate ? formatDisplayDate(sub.startDate) : 'Ongoing',
       },
       {
         type: 'String',
-        value: sub.endDate ? formatDisplayDate(sub.endDate) : 'Tiada tamat',
+        value: sub.endDate ? formatDisplayDate(sub.endDate) : 'No end date',
       },
-      { type: 'String', value: sub.paymentMethod ?? '' },
+      {
+        type: 'String',
+        value: (sub.paymentMethod ?? '').replace(/^__loan__\|?/, ''),
+      },
       {
         type: 'String',
         value:
           sub.status === 'active'
-            ? 'Aktif'
+            ? 'Active'
             : sub.status === 'paused'
-            ? 'Dijeda'
-            : 'Dibatalkan',
+            ? 'Paused'
+            : 'Cancelled',
       },
     ]),
   ];
 
-  // 4. Perbelanjaan Sheet
+  // 4. Expenses Sheet
   const expenseRows: CellSpec[][] = [
     [
-      { type: 'String', value: 'Tarikh', style: 'Header' },
-      { type: 'String', value: 'Perkara', style: 'Header' },
-      { type: 'String', value: 'Kategori', style: 'Header' },
-      { type: 'String', value: 'Jumlah (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Date', style: 'Header' },
+      { type: 'String', value: 'Item', style: 'Header' },
+      { type: 'String', value: 'Category', style: 'Header' },
+      { type: 'String', value: 'Amount (RM)', style: 'HeaderRight' },
     ],
     ...report.expenses.map((exp): CellSpec[] => [
       { type: 'String', value: formatDisplayDate(exp.expenseDate) },
@@ -476,32 +479,32 @@ export function buildFinanceExcelXml(report: FilteredFinanceReport): string {
       { type: 'Number', value: exp.amount, style: 'Currency' },
     ]),
     [
-      { type: 'String', value: 'JUMLAH', style: 'TotalLabel' },
+      { type: 'String', value: 'TOTAL', style: 'TotalLabel' },
       { type: 'String', value: '', style: 'TotalLabel' },
       { type: 'String', value: '', style: 'TotalLabel' },
       { type: 'Number', value: report.totals.expenseTotal, style: 'TotalCurrency' },
     ],
   ];
 
-  // 5. Hutang Sheet
+  // 5. Debts Sheet
   const debtRows: CellSpec[][] = [
     [
-      { type: 'String', value: 'Tarikh', style: 'Header' },
-      { type: 'String', value: 'Jenis', style: 'Header' },
-      { type: 'String', value: 'Nama', style: 'Header' },
-      { type: 'String', value: 'Perkara', style: 'Header' },
-      { type: 'String', value: 'Jumlah (RM)', style: 'HeaderRight' },
-      { type: 'String', value: 'Sudah Dibayar (RM)', style: 'HeaderRight' },
-      { type: 'String', value: 'Baki (RM)', style: 'HeaderRight' },
-      { type: 'String', value: 'Tarikh Jangka Bayar', style: 'Header' },
+      { type: 'String', value: 'Date', style: 'Header' },
+      { type: 'String', value: 'Type', style: 'Header' },
+      { type: 'String', value: 'Person', style: 'Header' },
+      { type: 'String', value: 'Title', style: 'Header' },
+      { type: 'String', value: 'Amount (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Paid (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Remaining (RM)', style: 'HeaderRight' },
+      { type: 'String', value: 'Due Date', style: 'Header' },
       { type: 'String', value: 'Status', style: 'Header' },
-      { type: 'String', value: 'Catatan', style: 'Header' },
+      { type: 'String', value: 'Notes', style: 'Header' },
     ],
     ...report.debts.map((debt): CellSpec[] => [
       { type: 'String', value: formatDisplayDate(debt.debtDate) },
       {
         type: 'String',
-        value: debt.debtType === 'given' ? 'Memberi Hutang' : 'Berhutang',
+        value: debt.debtType === 'given' ? 'Lent' : 'Owed',
       },
       { type: 'String', value: debt.personName },
       { type: 'String', value: debt.title ?? '' },
@@ -516,7 +519,7 @@ export function buildFinanceExcelXml(report: FilteredFinanceReport): string {
         type: 'String',
         value: debt.dueDate ? formatDisplayDate(debt.dueDate) : '',
       },
-      { type: 'String', value: debt.isSettled ? 'Selesai' : 'Belum Selesai' },
+      { type: 'String', value: debt.isSettled ? 'Settled' : 'Unsettled' },
       { type: 'String', value: debt.notes ?? '' },
     ]),
   ];
@@ -559,11 +562,11 @@ export function buildFinanceExcelXml(report: FilteredFinanceReport): string {
    <NumberFormat ss:Format="&quot;RM &quot;#,##0.00"/>
   </Style>
  </Styles>
- ${renderWorksheet('Ringkasan', [240, 120, 120, 120, 120, 120], summaryRows)}
- ${renderWorksheet('Pendapatan', [95, 180, 120, 110, 200], incomeRows)}
- ${renderWorksheet('Komitmen', [180, 95, 110, 130, 95, 95, 120, 85], subRows)}
- ${renderWorksheet('Perbelanjaan', [95, 200, 120, 110], expenseRows)}
- ${renderWorksheet('Hutang', [95, 110, 140, 150, 100, 110, 100, 110, 95, 180], debtRows)}
+ ${renderWorksheet('Summary', [240, 120, 120, 120, 120, 120], summaryRows)}
+ ${renderWorksheet('Income', [95, 180, 120, 110, 200], incomeRows)}
+ ${renderWorksheet('Commitments', [180, 95, 110, 130, 95, 95, 120, 85], subRows)}
+ ${renderWorksheet('Expenses', [95, 200, 120, 110], expenseRows)}
+ ${renderWorksheet('Debts', [95, 110, 140, 150, 100, 110, 100, 110, 95, 180], debtRows)}
 </Workbook>`;
 }
 
@@ -580,15 +583,15 @@ function csvEscape(value: string | number): string {
  */
 export function buildFinanceCsv(report: FilteredFinanceReport): string {
   const lines: string[] = [
-    `Laporan Kewangan,${csvEscape(report.periodLabel)}`,
-    `Jumlah Pendapatan,RM ${report.totals.incomeTotal.toFixed(2)}`,
-    `Anggaran Komitmen,RM ${report.totals.commitmentTotal.toFixed(2)}`,
-    `Jumlah Perbelanjaan,RM ${report.totals.expenseTotal.toFixed(2)}`,
-    `Jumlah Pengeluaran,RM ${report.totals.outflowTotal.toFixed(2)}`,
-    `Baki Bersih,RM ${report.totals.netBalance.toFixed(2)}`,
+    `Finance Report,${csvEscape(report.periodLabel)}`,
+    `Total Income,RM ${report.totals.incomeTotal.toFixed(2)}`,
+    `Estimated Commitments,RM ${report.totals.commitmentTotal.toFixed(2)}`,
+    `Total Expenses,RM ${report.totals.expenseTotal.toFixed(2)}`,
+    `Total Outflow,RM ${report.totals.outflowTotal.toFixed(2)}`,
+    `Net Balance,RM ${report.totals.netBalance.toFixed(2)}`,
     '',
-    'PENDAPATAN',
-    'Tarikh,Sumber,Kategori,Jumlah (RM),Catatan',
+    'INCOME',
+    'Date,Source,Category,Amount (RM),Notes',
     ...report.incomes.map((i) =>
       [
         formatDisplayDate(i.incomeDate),
@@ -601,8 +604,8 @@ export function buildFinanceCsv(report: FilteredFinanceReport): string {
         .join(',')
     ),
     '',
-    'PERBELANJAAN',
-    'Tarikh,Perkara,Kategori,Jumlah (RM)',
+    'EXPENSES',
+    'Date,Item,Category,Amount (RM)',
     ...report.expenses.map((e) =>
       [
         formatDisplayDate(e.expenseDate),
@@ -614,8 +617,8 @@ export function buildFinanceCsv(report: FilteredFinanceReport): string {
         .join(',')
     ),
     '',
-    'KOMITMEN',
-    'Nama,Kitaran,Jumlah (RM),Anggaran Bulanan (RM),Status',
+    'COMMITMENTS',
+    'Name,Cycle,Amount (RM),Monthly Est. (RM),Status',
     ...report.subscriptions.map((s) =>
       [
         s.serviceName,
@@ -628,18 +631,18 @@ export function buildFinanceCsv(report: FilteredFinanceReport): string {
         .join(',')
     ),
     '',
-    'HUTANG',
-    'Tarikh,Jenis,Nama,Perkara,Jumlah (RM),Dibayar (RM),Baki (RM),Status',
+    'DEBTS',
+    'Date,Type,Person,Title,Amount (RM),Paid (RM),Remaining (RM),Status',
     ...report.debts.map((d) =>
       [
         formatDisplayDate(d.debtDate),
-        d.debtType === 'given' ? 'Memberi Hutang' : 'Berhutang',
+        d.debtType === 'given' ? 'Lent' : 'Owed',
         d.personName,
         d.title ?? '',
         d.amount.toFixed(2),
         d.paidAmount.toFixed(2),
         Math.max(0, d.amount - d.paidAmount).toFixed(2),
-        d.isSettled ? 'Selesai' : 'Belum Selesai',
+        d.isSettled ? 'Settled' : 'Unsettled',
       ]
         .map(csvEscape)
         .join(',')

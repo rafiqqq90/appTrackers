@@ -46,17 +46,26 @@ import {
   isTaskScheduledForDate,
 } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
+import { useLanguage } from '../i18n/useLanguage';
 import { useModalBackdropStore } from '../theme/useModalBackdrop';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
-const RECURRENCE_SHORT_LABEL: Record<RecurrenceType, string> = {
-  daily: 'Harian',
-  weekly: 'Mingguan',
-  biweekly: '2 Minggu',
-  monthly: 'Bulanan',
-  once: 'Sekali',
-};
+function getRecurrenceShortLabel(type: RecurrenceType, isMs: boolean): string {
+  switch (type) {
+    case 'daily':
+      return isMs ? 'Harian' : 'Daily';
+    case 'weekly':
+      return isMs ? 'Mingguan' : 'Weekly';
+    case 'biweekly':
+      return isMs ? 'Dwimingguan' : 'Biweekly';
+    case 'monthly':
+      return isMs ? 'Bulanan' : 'Monthly';
+    case 'once':
+    default:
+      return isMs ? 'Sekali' : 'Once';
+  }
+}
 
 const UNASSIGNED_FOLDER_KEY = '__unassigned__';
 
@@ -67,21 +76,24 @@ interface FolderFilterNode {
   children: FolderFilterNode[];
 }
 
-function getTaskRecurrenceDetail(task: Task): string {
-  if (task.recurrenceType === 'daily') return 'Harian (Setiap hari)';
+function getTaskRecurrenceDetail(task: Task, isMs: boolean): string {
+  if (task.recurrenceType === 'daily') {
+    return isMs ? 'Harian (Setiap hari)' : 'Daily (Every day)';
+  }
   if (task.recurrenceType === 'weekly') {
-    return `Mingguan · ${formatDaysOfWeek(task.daysOfWeek)}`;
+    return `${isMs ? 'Mingguan' : 'Weekly'} · ${formatDaysOfWeek(task.daysOfWeek)}`;
   }
   if (task.recurrenceType === 'biweekly') {
-    return `2 Minggu · ${formatDaysOfWeek(task.daysOfWeek)}`;
+    return `${isMs ? 'Dwimingguan' : 'Biweekly'} · ${formatDaysOfWeek(task.daysOfWeek)}`;
   }
   if (task.recurrenceType === 'monthly') {
-    return `Bulanan · ${formatMonthlyDays(task.daysOfWeek)}`;
+    return `${isMs ? 'Bulanan' : 'Monthly'} · ${formatMonthlyDays(task.daysOfWeek)}`;
   }
-  return 'Sekali';
+  return isMs ? 'Sekali' : 'Once';
 }
 
 export function TodayScreen() {
+  const { isMs, pick } = useLanguage();
   const { isDark, colors } = useThemeColors();
   const { isDesktop, progressRingSize, iconMd } = useResponsive();
   const navigation = useNavigation<any>();
@@ -98,7 +110,7 @@ export function TodayScreen() {
     handleRefresh,
     onScroll,
     webPullHandlers,
-  } = useScreenRefresh('Hari Ini');
+  } = useScreenRefresh('Today');
   const tasks = useAppStore((s) => s.tasks);
   const taskFolders = useAppStore((s) => s.taskFolders);
   const todayCompletions = useAppStore((s) => s.todayCompletions);
@@ -205,14 +217,14 @@ export function TodayScreen() {
         const isUnassigned = key === UNASSIGNED_FOLDER_KEY;
         return {
           key,
-          label: isUnassigned ? 'Tanpa Folder' : getFolderPath(key),
+          label: isUnassigned ? pick('No Folder', 'Tanpa Folder') : getFolderPath(key),
           isUnassigned,
           sortKey: isUnassigned ? 'zzzzzz' : getFolderSortKey(key),
           items,
         };
       })
       .sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-  }, [todayTasks, completedIds, folderMap]);
+  }, [todayTasks, completedIds, folderMap, isMs]);
 
   const folderChildrenMap = useMemo(() => {
     const map = new Map<string | null, TaskFolder[]>();
@@ -312,11 +324,11 @@ export function TodayScreen() {
 
   const selectedFolderLabel = useMemo(() => {
     if (selectedFolderTab === 'all') return null;
-    if (selectedFolderTab === UNASSIGNED_FOLDER_KEY) return 'Tanpa Folder';
+    if (selectedFolderTab === UNASSIGNED_FOLDER_KEY) return pick('No Folder', 'Tanpa Folder');
     return folderMap.has(selectedFolderTab)
       ? getFolderPath(selectedFolderTab)
       : null;
-  }, [selectedFolderTab, folderMap]);
+  }, [selectedFolderTab, folderMap, isMs]);
 
   const toggleFolderExpand = (folderId: string) => {
     setExpandedFolderIds((prev) => {
@@ -570,27 +582,23 @@ export function TodayScreen() {
           />
         }
       >
-        {/* 1. Fokus Harian — Neutral Surface Card (#141416 on #0A0A0B) + Things 3 Pie Ring + 4px Bar */}
+        {/* 1. Progress Summary Card — Neutral Surface Card (#141416 on #0A0A0B) + Things 3 Pie Ring + 4px Bar */}
         <View className="bg-white dark:bg-[#141416] border border-zinc-200/90 dark:border-[#242428] rounded-xl px-4 py-3.5">
           <View className="flex-row items-center justify-between gap-3">
             <View className="flex-row items-center gap-3 flex-1 min-w-0">
               <ProgressRing progress={progressRatio} size={progressRingSize} />
 
               <View className="flex-1 min-w-0">
-                <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
-                  Fokus Harian
-                </Text>
-
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
-                  className="text-[18px] md:text-[20px] lg:text-[21px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5] mt-0.5"
+                  className="text-[18px] md:text-[20px] lg:text-[21px] font-semibold tracking-tight text-zinc-900 dark:text-[#F4F4F5]"
                 >
                   {completedCount}
                   <Text className="text-zinc-400 dark:text-zinc-500">
                     {' '}
                     / {todayTasks.length}{' '}
                   </Text>
-                  Tugasan Siap
+                  {pick('Tasks Done', 'Tugasan Selesai')}
                 </Text>
               </View>
             </View>
@@ -609,14 +617,14 @@ export function TodayScreen() {
         <View>
           <View className="flex-row items-center justify-between px-0.5 mb-2">
             <Text className="text-[14px] font-semibold text-zinc-900 dark:text-white">
-              Tugasan
+              {pick('Tasks', 'Tugasan')}
             </Text>
             <Pressable
-              onPress={() => navigation.navigate('Tugasan')}
+              onPress={() => navigation.navigate('Tasks')}
               className="flex-row items-center gap-0.5"
             >
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                Urus Semua
+                {pick('Manage All', 'Urus Semua')}
               </Text>
               <ChevronRight size={13} color={colors.icon} />
             </Pressable>
@@ -639,7 +647,7 @@ export function TodayScreen() {
                       : 'text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
-                  Semua
+                  {pick('All', 'Semua')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -656,7 +664,7 @@ export function TodayScreen() {
               <Pressable
                 onPress={() => setFolderFilterModalVisible(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Tapis mengikut folder"
+                accessibilityLabel={pick('Filter by folder', 'Tapis mengikut folder')}
                 className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 flex-shrink min-w-0 ${
                   selectedFolderTab !== 'all'
                     ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
@@ -682,7 +690,7 @@ export function TodayScreen() {
                       : 'text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
-                  {selectedFolderLabel ?? 'Folder'}
+                  {selectedFolderLabel ?? pick('Folder', 'Folder')}
                 </Text>
                 {selectedFolderTab !== 'all' ? (
                   <Text
@@ -711,14 +719,14 @@ export function TodayScreen() {
             <View className="bg-white dark:bg-[#141416] rounded-xl px-4 py-5 border border-zinc-200/90 dark:border-[#242428] items-center">
               <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-700 dark:text-zinc-300">
                 {selectedFolderTab !== 'all'
-                  ? 'Tiada tugasan belum selesai dalam folder ini'
+                  ? pick('No remaining tasks in this folder', 'Tiada baki tugasan dalam folder ini')
                   : todayTasks.length > 0
-                  ? 'Semua tugasan hari ini selesai'
-                  : 'Tiada tugasan hari ini'}
+                  ? pick('All tasks completed for today', 'Semua tugasan hari ini telah selesai')
+                  : pick('No tasks for today', 'Tiada tugasan untuk hari ini')}
               </Text>
               {selectedFolderTab === 'all' && todayTasks.length === 0 ? (
                 <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                  Tambah di tab Tugasan.
+                  {pick('Add tasks in the Tasks tab.', 'Tambah tugasan di tab Tugasan.')}
                 </Text>
               ) : null}
             </View>
@@ -789,7 +797,7 @@ export function TodayScreen() {
                             hitSlop={8}
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked: isDone }}
-                            accessibilityLabel={`Tandakan ${task.title}`}
+                            accessibilityLabel={pick(`Toggle ${task.title}`, `Tandakan ${task.title}`)}
                             className="pl-4 pr-3 py-3.5 justify-center"
                           >
                             <View
@@ -823,7 +831,7 @@ export function TodayScreen() {
                                 </Text>
                                 <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
                                   <Text className="text-[11.5px] font-medium text-zinc-500 dark:text-zinc-400">
-                                    {RECURRENCE_SHORT_LABEL[task.recurrenceType]}
+                                    {getRecurrenceShortLabel(task.recurrenceType, isMs)}
                                   </Text>
                                 </View>
                                 {streak > 0 ? (
@@ -833,7 +841,7 @@ export function TodayScreen() {
                                       style={{ fontVariant: ['tabular-nums'] }}
                                       className="text-[12px] font-semibold text-orange-600 dark:text-orange-400"
                                     >
-                                      {streak}h
+                                      {streak}{pick('d', 'h')}
                                     </Text>
                                   </View>
                                 ) : null}
@@ -879,7 +887,7 @@ export function TodayScreen() {
             <View className="flex-row items-center justify-between px-0.5 mb-2">
               <View className="flex-row items-center gap-2">
                 <Text className="text-[14px] font-semibold text-zinc-900 dark:text-white">
-                  Komitmen
+                  {pick('Commitments', 'Komitmen')}
                 </Text>
                 <View className="px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-[#1C1C1F]">
                   <Text
@@ -893,7 +901,7 @@ export function TodayScreen() {
 
               <Pressable
                 onPress={() =>
-                  navigation.navigate('Kewangan', {
+                  navigation.navigate('Finance', {
                     section: 'perbelanjaan',
                     tab: 'komitmen',
                   })
@@ -901,7 +909,7 @@ export function TodayScreen() {
                 className="flex-row items-center gap-0.5"
               >
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                  Lihat Semua
+                  {pick('View All', 'Lihat Semua')}
                 </Text>
                 <ChevronRight size={13} color={colors.icon} />
               </Pressable>
@@ -922,7 +930,7 @@ export function TodayScreen() {
                   <Pressable
                     key={sub.id}
                     onPress={() =>
-                      navigation.navigate('Kewangan', {
+                      navigation.navigate('Finance', {
                         section: 'perbelanjaan',
                         tab: 'komitmen',
                       })
@@ -970,7 +978,7 @@ export function TodayScreen() {
             <View className="flex-row items-center justify-between px-0.5 mb-2">
               <View className="flex-row items-center gap-2">
                 <Text className="text-[14px] font-semibold text-zinc-900 dark:text-white">
-                  Hutang
+                  {pick('Debts', 'Hutang')}
                 </Text>
                 <View className="px-1.5 py-0.5 rounded bg-amber-500/15 dark:bg-amber-500/15">
                   <Text
@@ -984,14 +992,14 @@ export function TodayScreen() {
 
               <Pressable
                 onPress={() =>
-                  navigation.navigate('Kewangan', {
+                  navigation.navigate('Finance', {
                     section: 'hutang',
                   })
                 }
                 className="flex-row items-center gap-0.5"
               >
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                  Lihat Semua
+                  {pick('View All', 'Lihat Semua')}
                 </Text>
                 <ChevronRight size={13} color={colors.icon} />
               </Pressable>
@@ -1031,7 +1039,7 @@ export function TodayScreen() {
 
                     <Pressable
                       onPress={() =>
-                        navigation.navigate('Kewangan', {
+                        navigation.navigate('Finance', {
                           section: 'hutang',
                           debtTab: debt.debtType === 'given' ? 'memberi' : 'berhutang',
                         })
@@ -1049,7 +1057,9 @@ export function TodayScreen() {
 
                           <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]">
                             <Text className="text-[12px] font-medium text-zinc-600 dark:text-zinc-400">
-                              {debt.debtType === 'given' ? 'Memberi Hutang' : 'Berhutang'}
+                              {debt.debtType === 'given'
+                                ? pick('Lent', 'Memberi')
+                                : pick('Owed', 'Berhutang')}
                             </Text>
                           </View>
                         </View>
@@ -1079,9 +1089,9 @@ export function TodayScreen() {
           </View>
         ) : null}
 
-        {/* 4. Pintasan Nota — Compact Neutral Row */}
+        {/* 4. Notes Shortcut — Compact Neutral Row */}
         <Pressable
-          onPress={() => navigation.navigate('Nota')}
+          onPress={() => navigation.navigate('Notes')}
           className="bg-white dark:bg-[#141416] rounded-xl py-3 px-4 border border-zinc-200/90 dark:border-[#242428] flex-row items-center justify-between gap-3"
         >
           <View className="flex-row items-center gap-3 flex-1 min-w-0">
@@ -1090,29 +1100,29 @@ export function TodayScreen() {
             </View>
             <View className="flex-1 min-w-0">
               <Text className="text-[16px] md:text-[16.5px] lg:text-[17px] font-medium text-zinc-900 dark:text-[#F4F4F5]">
-                Tulis Nota Hari Ini
+                {pick("Write Today's Note", 'Tulis Nota Hari Ini')}
               </Text>
             </View>
           </View>
 
           <View className="flex-row items-center gap-1 shrink-0">
             <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-              Buka
+              {pick('Open', 'Buka')}
             </Text>
             <ArrowRight size={13} color={colors.icon} />
           </View>
         </Pressable>
       </ScrollView>
 
-      {/* Modal Tapis Folder & Subfolder */}
+      {/* Filter Folder & Subfolder Modal */}
       <FormModal
         visible={folderFilterModalVisible}
-        title="Tapis Folder"
+        title={pick('Filter Folder', 'Tapis Folder')}
         onClose={() => setFolderFilterModalVisible(false)}
         fullHeight={false}
       >
         <View className="gap-3">
-          {/* Semua Tugasan */}
+          {/* All Tasks */}
           <Pressable
             onPress={() => {
               setSelectedFolderTab('all');
@@ -1143,7 +1153,7 @@ export function TodayScreen() {
                     : 'text-zinc-900 dark:text-[#F4F4F5]'
                 }`}
               >
-                Semua Tugasan
+                {pick('All Tasks', 'Semua Tugasan')}
               </Text>
             </View>
             <View className="flex-row items-center gap-2 shrink-0">
@@ -1171,7 +1181,7 @@ export function TodayScreen() {
           {folderFilterTree.length > 0 ? (
             <View>
               <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400 px-0.5 mb-2">
-                Folder & Subfolder
+                {pick('Folders & Subfolders', 'Folder & Subfolder')}
               </Text>
               <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl overflow-hidden">
                 {(() => {
@@ -1206,8 +1216,8 @@ export function TodayScreen() {
                               accessibilityRole="button"
                               accessibilityLabel={
                                 isExpanded
-                                  ? `Tutup subfolder ${node.folder.name}`
-                                  : `Buka subfolder ${node.folder.name}`
+                                  ? pick(`Collapse ${node.folder.name}`, `Tutup ${node.folder.name}`)
+                                  : pick(`Expand ${node.folder.name}`, `Buka ${node.folder.name}`)
                               }
                               className="p-1.5 mr-1 rounded-md justify-center items-center"
                             >
@@ -1350,7 +1360,7 @@ export function TodayScreen() {
                       : 'text-zinc-900 dark:text-[#F4F4F5]'
                   }`}
                 >
-                  Tanpa Folder
+                  {pick('No Folder', 'Tanpa Folder')}
                 </Text>
               </View>
               <View className="flex-row items-center gap-2 shrink-0">
@@ -1377,10 +1387,10 @@ export function TodayScreen() {
         </View>
       </FormModal>
 
-      {/* Modal Butiran Tugasan */}
+      {/* Task Details Modal */}
       <FormModal
         visible={Boolean(selectedTask)}
-        title="Butiran Tugasan"
+        title={pick('Task Details', 'Butiran Tugasan')}
         onClose={() => setSelectedTaskId(null)}
       >
         {selectedTask ? (() => {
@@ -1392,7 +1402,7 @@ export function TodayScreen() {
           const folderLabel =
             selectedTask.folderId && folderMap.has(selectedTask.folderId)
               ? getFolderPath(selectedTask.folderId)
-              : 'Tanpa Folder';
+              : pick('No Folder', 'Tanpa Folder');
           const FolderIcon =
             selectedTask.folderId && folderMap.has(selectedTask.folderId)
               ? Folder
@@ -1421,13 +1431,15 @@ export function TodayScreen() {
                         : 'text-zinc-600 dark:text-zinc-300'
                     }`}
                   >
-                    {isDone ? 'Selesai Hari Ini' : 'Belum Selesai'}
+                    {isDone
+                      ? pick('Completed Today', 'Selesai Hari Ini')
+                      : pick('Pending', 'Belum Selesai')}
                   </Text>
                 </View>
 
                 <View className="px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A30]">
                   <Text className="text-[13px] font-medium text-zinc-600 dark:text-zinc-300">
-                    {RECURRENCE_SHORT_LABEL[selectedTask.recurrenceType]}
+                    {getRecurrenceShortLabel(selectedTask.recurrenceType, isMs)}
                   </Text>
                 </View>
 
@@ -1438,16 +1450,16 @@ export function TodayScreen() {
                       style={{ fontVariant: ['tabular-nums'] }}
                       className="text-[13px] font-semibold text-orange-600 dark:text-orange-400"
                     >
-                      {streak} hari
+                      {streak} {pick('days', 'hari')}
                     </Text>
                   </View>
                 ) : null}
               </View>
 
-              {/* Nama Tugasan */}
+              {/* Task Name */}
               <View>
                 <Text className="text-[13.5px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                  Nama Tugasan
+                  {pick('Task Name', 'Nama Tugasan')}
                 </Text>
                 <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3.5 py-3">
                   <Text className="text-[16px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
@@ -1456,10 +1468,10 @@ export function TodayScreen() {
                 </View>
               </View>
 
-              {/* Penerangan */}
+              {/* Description */}
               <View>
                 <Text className="text-[13.5px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                  Penerangan
+                  {pick('Description', 'Penerangan')}
                 </Text>
                 <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3.5 py-3 min-h-[64px]">
                   <Text
@@ -1469,18 +1481,18 @@ export function TodayScreen() {
                         : 'text-zinc-400 dark:text-zinc-500 italic'
                     }`}
                   >
-                    {selectedTask.description || 'Tiada penerangan'}
+                    {selectedTask.description || pick('No description', 'Tiada penerangan')}
                   </Text>
                 </View>
               </View>
 
-              {/* Maklumat Folder, Kekerapan & Masa */}
+              {/* Folder, Recurrence & Time Info */}
               <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl overflow-hidden">
                 <View className="px-3.5 py-3 flex-row items-center justify-between gap-3">
                   <View className="flex-row items-center gap-2 shrink-0">
                     <FolderIcon size={15} color={colors.icon} strokeWidth={1.8} />
                     <Text className="text-[14px] text-zinc-500 dark:text-zinc-400">
-                      Folder
+                      {pick('Folder', 'Folder')}
                     </Text>
                   </View>
                   <Text
@@ -1495,11 +1507,11 @@ export function TodayScreen() {
                   <View className="flex-row items-center gap-2 shrink-0">
                     <Repeat size={15} color={colors.icon} strokeWidth={1.8} />
                     <Text className="text-[14px] text-zinc-500 dark:text-zinc-400">
-                      Kekerapan
+                      {pick('Frequency', 'Kekerapan')}
                     </Text>
                   </View>
                   <Text className="text-[14.5px] font-medium text-zinc-900 dark:text-[#F4F4F5] flex-1 text-right">
-                    {getTaskRecurrenceDetail(selectedTask)}
+                    {getTaskRecurrenceDetail(selectedTask, isMs)}
                   </Text>
                 </View>
 
@@ -1507,7 +1519,7 @@ export function TodayScreen() {
                   <View className="flex-row items-center gap-2 shrink-0">
                     <Clock size={15} color={colors.icon} strokeWidth={1.8} />
                     <Text className="text-[14px] text-zinc-500 dark:text-zinc-400">
-                      Masa
+                      {pick('Time', 'Masa')}
                     </Text>
                   </View>
                   <Text
@@ -1522,7 +1534,7 @@ export function TodayScreen() {
                       ? `${selectedTask.startTime}${
                           selectedTask.endTime ? ` – ${selectedTask.endTime}` : ''
                         }`
-                      : 'Tiada masa ditetapkan'}
+                      : pick('No time set', 'Tiada masa ditetapkan')}
                   </Text>
                 </View>
               </View>
@@ -1562,7 +1574,9 @@ export function TodayScreen() {
                       : 'text-white dark:text-[#0A0A0B]'
                   }`}
                 >
-                  {isDone ? 'Tandakan Belum Selesai' : 'Tandakan Selesai'}
+                  {isDone
+                    ? pick('Mark as Pending', 'Tanda Belum Selesai')
+                    : pick('Mark as Done', 'Tanda Selesai')}
                 </Text>
               </Pressable>
             </View>

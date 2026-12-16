@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, Pencil, Trash2, X } from 'lucide-react-native';
 import { ConfirmDeleteCard } from './ConfirmDeleteModal';
+import { useLanguage } from '../i18n/useLanguage';
 import { useModalBackdropStore } from '../theme/useModalBackdrop';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
@@ -57,11 +58,11 @@ export function FormModal({
   title,
   onClose,
   onSave,
-  saveLabel = 'Simpan',
+  saveLabel,
   onDelete,
-  deleteLabel = 'Padam',
+  deleteLabel,
   onEdit,
-  editLabel = 'Kemas Kini',
+  editLabel,
   onBack,
   children,
   scrollable = true,
@@ -69,6 +70,10 @@ export function FormModal({
   hasUnsavedChanges = false,
 }: FormModalProps) {
   const { colors } = useThemeColors();
+  const { pick } = useLanguage();
+  const resolvedSaveLabel = saveLabel ?? pick('Save', 'Simpan');
+  const resolvedDeleteLabel = deleteLabel ?? pick('Delete', 'Padam');
+  const resolvedEditLabel = editLabel ?? pick('Edit', 'Kemas Kini');
   const { iconMd } = useResponsive();
   const insets = useSafeAreaInsets();
   const openSheet = useModalBackdropStore((s) => s.openSheet);
@@ -172,6 +177,7 @@ export function FormModal({
   // Slide-Up with Spring Physics on open; smooth slide-down on close
   useEffect(() => {
     if (visible) {
+      scrollOffsetYRef.current = 0;
       setRendered(true);
       sheetTranslateY.setValue(offscreenY);
       backdropOpacity.setValue(0);
@@ -257,15 +263,50 @@ export function FormModal({
   const dragPanResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (_evt, gs) =>
+        Platform.OS !== 'web' &&
+        Math.abs(gs.dy) > 4 &&
+        Math.abs(gs.dy) > Math.abs(gs.dx),
       onMoveShouldSetPanResponder: (_evt, gs) =>
         Platform.OS !== 'web' &&
         Math.abs(gs.dy) > 4 &&
         Math.abs(gs.dy) > Math.abs(gs.dx),
+      onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_evt, gs) => {
         applyDragDelta(gs.dy);
       },
       onPanResponderRelease: (_evt, gs) => {
         settleDrag(gs.dy, gs.vy);
+      },
+      onPanResponderTerminate: () => {
+        settleDrag(0, 0);
+      },
+    })
+  ).current;
+
+  // Native (iOS / Android) pull-down-to-dismiss from sheet body when ScrollView is at top
+  const scrollOffsetYRef = useRef(0);
+  const bodyDragPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (_evt, gs) =>
+        Platform.OS !== 'web' &&
+        scrollOffsetYRef.current <= 0 &&
+        gs.dy > 10 &&
+        gs.dy > Math.abs(gs.dx) * 1.4,
+      onMoveShouldSetPanResponder: (_evt, gs) =>
+        Platform.OS !== 'web' &&
+        scrollOffsetYRef.current <= 0 &&
+        gs.dy > 10 &&
+        gs.dy > Math.abs(gs.dx) * 1.4,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_evt, gs) => {
+        if (gs.dy > 0) {
+          applyDragDelta(gs.dy);
+        }
+      },
+      onPanResponderRelease: (_evt, gs) => {
+        settleDrag(Math.max(0, gs.dy), Math.max(0, gs.vy));
       },
       onPanResponderTerminate: () => {
         settleDrag(0, 0);
@@ -363,7 +404,7 @@ export function FormModal({
               onPress={handleClose}
               style={{ flex: 1 }}
               accessibilityRole="button"
-              accessibilityLabel="Tutup"
+              accessibilityLabel="Close"
             />
           </Animated.View>
 
@@ -386,10 +427,8 @@ export function FormModal({
               transform: [{ translateY: sheetTranslateY }],
             }}
           >
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-              }}
+            <View
+              {...(Platform.OS !== 'web' ? bodyDragPanResponder.panHandlers : {})}
               className={fullHeight ? 'flex-1 w-full' : 'w-full'}
             >
               {/* Drag Grabber Handle + Header (supports drag up & down) */}
@@ -421,7 +460,7 @@ export function FormModal({
                           }}
                           hitSlop={8}
                           accessibilityRole="button"
-                          accessibilityLabel="Kembali"
+                          accessibilityLabel="Back"
                           className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center shrink-0"
                         >
                           <ChevronLeft size={iconMd} color={colors.iconStrong} />
@@ -451,7 +490,7 @@ export function FormModal({
                         }}
                         hitSlop={8}
                         accessibilityRole="button"
-                        accessibilityLabel={editLabel}
+                        accessibilityLabel={resolvedEditLabel}
                         className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center"
                       >
                         <Pencil size={iconMd - 1} color={colors.iconStrong} />
@@ -462,7 +501,7 @@ export function FormModal({
                       onPress={handleClose}
                       hitSlop={8}
                       accessibilityRole="button"
-                      accessibilityLabel="Tutup"
+                      accessibilityLabel="Close"
                       className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] items-center justify-center"
                     >
                       <X size={iconMd} color={colors.iconStrong} />
@@ -478,6 +517,10 @@ export function FormModal({
                   keyboardShouldPersistTaps="handled"
                   keyboardDismissMode="interactive"
                   showsVerticalScrollIndicator={false}
+                  scrollEventThrottle={16}
+                  onScroll={(e) => {
+                    scrollOffsetYRef.current = e.nativeEvent.contentOffset.y;
+                  }}
                   contentContainerStyle={{
                     padding: 20,
                     paddingBottom: keyboardHeight > 0 ? 20 : bottomPad + 24,
@@ -490,7 +533,7 @@ export function FormModal({
                         <Pressable
                           onPress={onDelete}
                           accessibilityRole="button"
-                          accessibilityLabel={deleteLabel}
+                          accessibilityLabel={resolvedDeleteLabel}
                           hitSlop={8}
                           className="w-11 h-12 items-center justify-center shrink-0"
                         >
@@ -503,7 +546,7 @@ export function FormModal({
                         className="flex-1 h-12 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center"
                       >
                         <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
-                          {saveLabel}
+                          {resolvedSaveLabel}
                         </Text>
                       </Pressable>
                     </View>
@@ -511,7 +554,7 @@ export function FormModal({
                     <Pressable
                       onPress={onDelete}
                       accessibilityRole="button"
-                      accessibilityLabel={deleteLabel}
+                      accessibilityLabel={resolvedDeleteLabel}
                       className="mt-2.5 h-11 flex-row items-center justify-center gap-2"
                     >
                       <Trash2 size={16} color="#EF4444" strokeWidth={2} />
@@ -519,13 +562,16 @@ export function FormModal({
                         style={{ color: '#EF4444' }}
                         className="font-medium text-[15px]"
                       >
-                        {deleteLabel}
+                        {resolvedDeleteLabel}
                       </Text>
                     </Pressable>
                   ) : null}
                 </ScrollView>
               ) : (
-                <View className="flex-1" style={{ padding: 20, paddingBottom: bottomPad + 24 }}>
+                <View
+                  className={fullHeight ? 'flex-1' : undefined}
+                  style={{ padding: 20, paddingBottom: bottomPad + 24 }}
+                >
                   {children}
                   {onSave ? (
                     <View className="flex-row items-center gap-2.5 mt-1">
@@ -533,7 +579,7 @@ export function FormModal({
                         <Pressable
                           onPress={onDelete}
                           accessibilityRole="button"
-                          accessibilityLabel={deleteLabel}
+                          accessibilityLabel={resolvedDeleteLabel}
                           hitSlop={8}
                           className="w-11 h-12 items-center justify-center shrink-0"
                         >
@@ -546,7 +592,7 @@ export function FormModal({
                         className="flex-1 h-12 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center"
                       >
                         <Text className="text-white dark:text-[#0A0A0B] font-semibold text-[15.5px]">
-                          {saveLabel}
+                          {resolvedSaveLabel}
                         </Text>
                       </Pressable>
                     </View>
@@ -554,7 +600,7 @@ export function FormModal({
                     <Pressable
                       onPress={onDelete}
                       accessibilityRole="button"
-                      accessibilityLabel={deleteLabel}
+                      accessibilityLabel={resolvedDeleteLabel}
                       className="mt-2.5 h-11 flex-row items-center justify-center gap-2"
                     >
                       <Trash2 size={16} color="#EF4444" strokeWidth={2} />
@@ -562,13 +608,13 @@ export function FormModal({
                         style={{ color: '#EF4444' }}
                         className="font-medium text-[15px]"
                       >
-                        {deleteLabel}
+                        {resolvedDeleteLabel}
                       </Text>
                     </Pressable>
                   ) : null}
                 </View>
               )}
-            </Pressable>
+            </View>
           </Animated.View>
 
           {activeConfirm ? <ConfirmDeleteCard {...activeConfirm} /> : null}

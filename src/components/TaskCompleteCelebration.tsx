@@ -152,7 +152,7 @@ export function TaskCompleteCelebration({
           </View>
 
           <Text className="text-[17px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-3">
-            Semua Tugasan Selesai
+            All Tasks Completed
           </Text>
         </Animated.View>
       </Pressable>

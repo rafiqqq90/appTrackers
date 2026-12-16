@@ -63,12 +63,12 @@ export function parseBackupPayload(rawJson: string): AppBackupData {
   try {
     parsed = JSON.parse(rawJson);
   } catch {
-    throw new Error('Format JSON tidak sah. Sila semak fail backup anda.');
+    throw new Error('Invalid JSON format. Please check your backup file.');
   }
 
   const data = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
   if (!data || typeof data !== 'object') {
-    throw new Error('Struktur fail backup tidak sah.');
+    throw new Error('Invalid backup file structure.');
   }
 
   const hasAnyKnownKey =
@@ -82,7 +82,7 @@ export function parseBackupPayload(rawJson: string): AppBackupData {
     Array.isArray(data.diaryEntries);
 
   if (!hasAnyKnownKey) {
-    throw new Error('Fail JSON tidak mengandungi data appTracker yang sah.');
+    throw new Error('JSON file does not contain valid appTracker data.');
   }
 
   return {

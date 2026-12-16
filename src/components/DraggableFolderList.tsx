@@ -104,7 +104,7 @@ export function DraggableFolderList({
       <View className="flex-row items-center justify-between px-0.5 mb-2">
         <View className="flex-row items-center gap-2">
           <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-            Senarai Folder
+            Folders
           </Text>
           <Text
             style={{ fontVariant: ['tabular-nums'] }}
@@ -544,7 +544,7 @@ function FolderDraggableCard({
               {counts.subfolderCount > 0
                 ? `${counts.subfolderCount} subfolder · `
                 : ''}
-              {counts.taskCount} tugasan
+              {counts.taskCount} tasks
             </Text>
           </View>
         </View>

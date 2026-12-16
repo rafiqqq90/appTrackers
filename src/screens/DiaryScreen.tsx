@@ -38,6 +38,7 @@ import { useAppStore } from '../store/useAppStore';
 import type { DiaryEntry } from '../types/models';
 import { formatDisplayDate } from '../utils/formatters';
 import { getLocalDateString } from '../utils/id';
+import { useLanguage } from '../i18n/useLanguage';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
 
@@ -45,7 +46,7 @@ const PIN_TAG = 'pinned';
 const ARCHIVE_TAG = 'archived';
 const LABEL_PREFIX = 'label:';
 const ORDER_PREFIX = 'order:';
-const DEFAULT_NOTE_LABELS = ['Peribadi', 'Kerja', 'Idea', 'Penting'];
+const DEFAULT_NOTE_LABELS = ['Personal', 'Work', 'Idea', 'Important'];
 const PIN_ACTION_WIDTH = 72;
 const BOTH_ACTIONS_WIDTH = 144;
 
@@ -125,6 +126,7 @@ function SwipeableNoteRow({
   onTogglePin,
   onOpenMore,
 }: SwipeableNoteRowProps) {
+  const { pick } = useLanguage();
   const { colors } = useThemeColors();
   const translateX = useRef(new Animated.Value(0)).current;
   const currentOffsetRef = useRef(0);
@@ -373,12 +375,14 @@ function SwipeableNoteRow({
               onOpenMore();
             }}
             accessibilityRole="button"
-            accessibilityLabel="Pilihan lanjut nota"
+            accessibilityLabel={pick('More note options', 'Lagi pilihan nota')}
             style={{ flex: 1, backgroundColor: '#52525B' }}
             className="items-center justify-center gap-1"
           >
             <Ellipsis size={19} color="#FFFFFF" strokeWidth={2.2} />
-            <Text className="text-[11.5px] font-semibold text-white">Lagi</Text>
+            <Text className="text-[11.5px] font-semibold text-white">
+              {pick('More', 'Lagi')}
+            </Text>
           </Pressable>
         </Animated.View>
 
@@ -396,7 +400,9 @@ function SwipeableNoteRow({
               onTogglePin();
             }}
             accessibilityRole="button"
-            accessibilityLabel={isPinned ? 'Nyahpin nota' : 'Pin nota'}
+            accessibilityLabel={
+              isPinned ? pick('Unpin note', 'Nyahpin nota') : pick('Pin note', 'Pin nota')
+            }
             style={{ flex: 1, backgroundColor: '#F59E0B' }}
             className="items-center justify-center gap-1"
           >
@@ -406,7 +412,7 @@ function SwipeableNoteRow({
               <Pin size={17} color="#FFFFFF" strokeWidth={2.1} />
             )}
             <Text className="text-[11.5px] font-semibold text-white">
-              {isPinned ? 'Nyahpin' : 'Pin'}
+              {isPinned ? pick('Unpin', 'Nyahpin') : pick('Pin', 'Pin')}
             </Text>
           </Pressable>
         </Animated.View>
@@ -514,6 +520,7 @@ function SwipeableNoteRow({
 }
 
 export function DiaryScreen() {
+  const { pick } = useLanguage();
   const { isDark, colors } = useThemeColors();
   const { isPhone, isDesktop, fabIcon, fabBottom, iconSm } = useResponsive();
   const [query, setQuery] = useState('');
@@ -525,7 +532,7 @@ export function DiaryScreen() {
     handleRefresh,
     onScroll,
     webPullHandlers,
-  } = useScreenRefresh('Nota');
+  } = useScreenRefresh('Notes');
   const [gridContainerWidth, setGridContainerWidth] = useState(0);
   const diaryCols = isDesktop ? 4 : isPhone ? 1 : 2;
   const diaryCardWidth =
@@ -649,11 +656,11 @@ export function DiaryScreen() {
 
   const headerTitle =
     activeFilter === 'all'
-      ? 'Nota'
+      ? pick('Notes', 'Nota')
       : activeFilter === 'pinned'
-      ? 'Dipin'
+      ? pick('Pinned', 'Dipin')
       : activeFilter === 'archived'
-      ? 'Arkib'
+      ? pick('Archive', 'Arkib')
       : activeFilter;
 
   const sortedEntries = useMemo(() => {
@@ -935,7 +942,7 @@ export function DiaryScreen() {
 
     const payload = {
       entryDate: entryDate || getLocalDateString(),
-      title: title.trim() || 'Nota',
+      title: title.trim() || pick('Note', 'Nota'),
       content: content.trim(),
       mood: existing?.mood ?? null,
       tags: existing?.tags ?? [],
@@ -960,7 +967,7 @@ export function DiaryScreen() {
     <SafeAreaView className="flex-1 bg-[#F7F7F8] dark:bg-[#0A0A0B]" edges={['top']}>
       <SyncStatusHeader
         title={headerTitle}
-        subtitle={`${filteredEntries.length} nota`}
+        subtitle={`${filteredEntries.length} ${pick('notes', 'nota')}`}
         onMenuPress={() => setDrawerVisible(true)}
       />
 
@@ -974,7 +981,7 @@ export function DiaryScreen() {
             placeholderTextColor={colors.placeholder}
             value={query}
             onChangeText={setQuery}
-            placeholder="Carian"
+            placeholder={pick('Search', 'Cari')}
             className="flex-1 text-[15px] text-zinc-900 dark:text-[#F4F4F5] py-0"
           />
           {query ? (
@@ -1019,10 +1026,10 @@ export function DiaryScreen() {
         {filteredEntries.length === 0 ? (
           <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center mt-2">
             <Text className="text-[16px] md:text-[17px] lg:text-[17.5px] font-medium text-zinc-800 dark:text-zinc-200">
-              {query ? 'Tiada nota sepadan' : 'Belum ada nota'}
+              {query ? pick('No matching notes', 'Tiada nota sepadan') : pick('No notes yet', 'Belum ada nota')}
             </Text>
             <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-              Tekan + untuk tambah nota.
+              {pick('Tap + to add a note.', 'Tekan + untuk tambah nota.')}
             </Text>
           </View>
         ) : (
@@ -1094,11 +1101,11 @@ export function DiaryScreen() {
           {/* Drawer Header */}
           <View className="pb-4 mb-3 border-b border-black/5 dark:border-white/5">
             <Text className="text-[19px] font-bold tracking-tight text-zinc-900 dark:text-[#F4F4F5]">
-              Nota
+              {pick('Notes', 'Nota')}
             </Text>
           </View>
 
-          {/* Primary Views: Semua Nota, Dipin, Arkib */}
+          {/* Primary Views: All Notes, Pinned, Archive */}
           <View className="gap-1.5">
             <Pressable
               onPress={() => {
@@ -1130,7 +1137,7 @@ export function DiaryScreen() {
                       : 'text-zinc-900 dark:text-[#F4F4F5]'
                   }`}
                 >
-                  Semua Nota
+                  {pick('All Notes', 'Semua Nota')}
                 </Text>
               </View>
               <Text
@@ -1175,7 +1182,7 @@ export function DiaryScreen() {
                       : 'text-zinc-900 dark:text-[#F4F4F5]'
                   }`}
                 >
-                  Dipin
+                  {pick('Pinned', 'Dipin')}
                 </Text>
               </View>
               <Text
@@ -1220,7 +1227,7 @@ export function DiaryScreen() {
                       : 'text-zinc-900 dark:text-[#F4F4F5]'
                   }`}
                 >
-                  Arkib
+                  {pick('Archive', 'Arkib')}
                 </Text>
               </View>
               <Text
@@ -1236,15 +1243,18 @@ export function DiaryScreen() {
             </Pressable>
           </View>
 
-          {/* Label Section */}
+          {/* Labels Section */}
           <View className="mt-5 pt-4 border-t border-black/5 dark:border-white/5">
             <Text className="text-[12.5px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 px-3.5 mb-2">
-              Label
+              {pick('Labels', 'Label')}
             </Text>
 
             {allExistingLabels.length === 0 ? (
               <Text className="text-[13.5px] text-zinc-400 dark:text-zinc-500 px-3.5 py-2">
-                Tiada label lagi. Slide nota ke kiri dan pilih Lagi untuk tambah label.
+                {pick(
+                  'No labels yet. Swipe a note left and tap More to add labels.',
+                  'Tiada label lagi. Leret nota ke kiri dan tekan Lagi untuk tambah label.'
+                )}
               </Text>
             ) : (
               <View className="gap-1">
@@ -1306,14 +1316,14 @@ export function DiaryScreen() {
         </ScrollView>
       </LeftSideDrawer>
 
-      {/* Modal Tambah / Kemas Kini Nota */}
+      {/* Add / Edit Note Modal */}
       <FormModal
         visible={modalVisible}
-        title={editingId ? 'Kemas Kini Nota' : 'Nota Baru'}
+        title={editingId ? pick('Edit Note', 'Edit Nota') : pick('New Note', 'Nota Baharu')}
         onClose={() => setModalVisible(false)}
         onSave={handleSave}
         onDelete={editingId ? () => setConfirmDeleteVisible(true) : undefined}
-        deleteLabel="Padam Nota"
+        deleteLabel={pick('Delete Note', 'Padam Nota')}
         hasUnsavedChanges={hasUnsavedChanges}
       >
             <View
@@ -1326,7 +1336,7 @@ export function DiaryScreen() {
               className="mb-4 opacity-60"
             >
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Tarikh
+                {pick('Date', 'Tarikh')}
               </Text>
               <View className="bg-zinc-100/80 dark:bg-[#141418] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 flex-row items-center justify-between">
                 <Text
@@ -1339,7 +1349,7 @@ export function DiaryScreen() {
               </View>
             </View>
 
-            {/* Google Keep-style note card: Tajuk + Isi Nota dalam satu border */}
+            {/* Google Keep-style note card: Title + Content inside one border */}
             <View
               className={`bg-transparent border rounded-xl px-4 py-3.5 mb-5 ${
                 noteCardFocused
@@ -1353,7 +1363,7 @@ export function DiaryScreen() {
                 onChangeText={setTitle}
                 onFocus={() => setNoteCardFocused(true)}
                 onBlur={() => setNoteCardFocused(false)}
-                placeholder="Tajuk"
+                placeholder={pick('Title', 'Tajuk')}
                 returnKeyType="next"
                 style={
                   Platform.OS === 'web'
@@ -1371,7 +1381,7 @@ export function DiaryScreen() {
                 onBlur={() => setNoteCardFocused(false)}
                 multiline
                 textAlignVertical="top"
-                placeholder="Tulis nota..."
+                placeholder={pick('Write a note...', 'Tulis nota...')}
                 style={
                   Platform.OS === 'web'
                     ? ({ outlineStyle: 'none' } as any)
@@ -1382,10 +1392,14 @@ export function DiaryScreen() {
             </View>
       </FormModal>
 
-      {/* Modal Pilihan Lagi (... More): Arkib, Label & Padam */}
+      {/* More Options Modal (... More): Archive, Labels & Delete */}
       <FormModal
         visible={Boolean(moreNote)}
-        title={moreMode === 'labels' ? 'Label Nota' : 'Pilihan Nota'}
+        title={
+          moreMode === 'labels'
+            ? pick('Note Labels', 'Label Nota')
+            : pick('Note Options', 'Pilihan Nota')
+        }
         onBack={moreMode === 'labels' ? () => setMoreMode('menu') : undefined}
         onClose={() => {
           setMoreNoteId(null);
@@ -1404,7 +1418,7 @@ export function DiaryScreen() {
                 {moreNote.title}
               </Text>
 
-              {/* 1. Arkib / Nyaharkib */}
+              {/* 1. Archive / Unarchive */}
               <Pressable
                 onPress={() => {
                   handleToggleArchive(moreNote);
@@ -1418,11 +1432,13 @@ export function DiaryScreen() {
                   <Archive size={18} color={colors.iconStrong} strokeWidth={1.9} />
                 )}
                 <Text className="text-[15.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]">
-                  {isNoteArchived(moreNote) ? 'Nyaharkib' : 'Arkib'}
+                  {isNoteArchived(moreNote)
+                    ? pick('Unarchive', 'Nyaharkib')
+                    : pick('Archive', 'Arkib')}
                 </Text>
               </Pressable>
 
-              {/* 2. Label */}
+              {/* 2. Labels */}
               <Pressable
                 onPress={() => setMoreMode('labels')}
                 className="px-4 py-3.5 rounded-xl bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] flex-row items-center justify-between gap-3"
@@ -1430,7 +1446,7 @@ export function DiaryScreen() {
                 <View className="flex-row items-center gap-3">
                   <Tag size={18} color={colors.iconStrong} strokeWidth={1.9} />
                   <Text className="text-[15.5px] font-medium text-zinc-900 dark:text-[#F4F4F5]">
-                    Label
+                    {pick('Labels', 'Label')}
                   </Text>
                 </View>
                 {getNoteLabels(moreNote).length > 0 ? (
@@ -1438,12 +1454,12 @@ export function DiaryScreen() {
                     style={{ fontVariant: ['tabular-nums'] }}
                     className="text-[13px] text-zinc-500 dark:text-zinc-400"
                   >
-                    {getNoteLabels(moreNote).length} dipilih
+                    {getNoteLabels(moreNote).length} {pick('selected', 'dipilih')}
                   </Text>
                 ) : null}
               </Pressable>
 
-              {/* 3. Padam */}
+              {/* 3. Delete */}
               <Pressable
                 onPress={() => {
                   const target = moreNote;
@@ -1458,7 +1474,7 @@ export function DiaryScreen() {
                   style={{ color: '#EF4444' }}
                   className="text-[15.5px] font-medium"
                 >
-                  Padam
+                  {pick('Delete', 'Padam')}
                 </Text>
               </Pressable>
             </View>
@@ -1471,7 +1487,7 @@ export function DiaryScreen() {
                   value={newLabelText}
                   onChangeText={setNewLabelText}
                   onSubmitEditing={handleAddCustomLabel}
-                  placeholder="Tambah label baru..."
+                  placeholder={pick('Add new label...', 'Tambah label baharu...')}
                   className="flex-1 bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15px] text-zinc-900 dark:text-[#F4F4F5]"
                 />
                 <Pressable
@@ -1479,7 +1495,7 @@ export function DiaryScreen() {
                   className="px-3.5 py-2.5 rounded-lg bg-zinc-900 dark:bg-[#F4F4F5]"
                 >
                   <Text className="text-[14px] font-semibold text-white dark:text-[#0A0A0B]">
-                    Tambah
+                    {pick('Add', 'Tambah')}
                   </Text>
                 </Pressable>
               </View>
@@ -1527,8 +1543,11 @@ export function DiaryScreen() {
 
       <ConfirmDeleteModal
         visible={confirmDeleteVisible}
-        title="Padam Nota?"
-        message={`Nota "${(deleteTargetEntry?.title ?? title).trim() || 'ini'}" akan dipadam secara kekal. Adakah anda pasti?`}
+        title={pick('Delete Note?', 'Padam Nota?')}
+        message={pick(
+          `Note "${(deleteTargetEntry?.title ?? title).trim() || 'this'}" will be permanently deleted. Are you sure?`,
+          `Nota "${(deleteTargetEntry?.title ?? title).trim() || 'ini'}" akan dipadam secara kekal. Anda pasti?`
+        )}
         onCancel={() => {
           setConfirmDeleteVisible(false);
           setDeleteTargetEntry(null);

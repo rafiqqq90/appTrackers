@@ -8,7 +8,15 @@ export interface SyncResult {
   pushedCount: number;
   pulledCount: number;
   syncedAt: string;
+  errors: string[];
 }
+
+export interface DeltaSyncOptions {
+  forceFullPull?: boolean;
+}
+
+let inFlightSyncPromise: Promise<SyncResult> | null = null;
+let inFlightForceFullPull = false;
 
 const SYNC_TABLES: SyncTableKey[] = [
   'task_folders',
@@ -160,69 +168,99 @@ function mapModelToRemoteRow(table: SyncTableKey, item: any, userId: string): Re
  * Safely no-ops when Supabase is not configured or user is signed out.
  */
 export const syncService = {
-  async runDeltaSync(userId?: string): Promise<SyncResult> {
-    const syncedAt = nowIsoUtc();
-    const supabase = getSupabaseClient();
-
-    if (!supabase || !userId) {
-      syncMetadataRepository.set('last_synced_at', syncedAt);
-      return { pushedCount: 0, pulledCount: 0, syncedAt };
+  async runDeltaSync(userId?: string, options?: DeltaSyncOptions): Promise<SyncResult> {
+    if (options?.forceFullPull) {
+      inFlightForceFullPull = true;
+    }
+    if (inFlightSyncPromise) {
+      return inFlightSyncPromise;
     }
 
-    const { data: sessionData } = await supabase.auth.getSession();
-    const authUserId = sessionData.session?.user?.id;
-    if (!authUserId || authUserId !== userId) {
-      syncMetadataRepository.set('last_synced_at', syncedAt);
-      return { pushedCount: 0, pulledCount: 0, syncedAt };
-    }
+    const execute = async (): Promise<SyncResult> => {
+      const forceFullPull = Boolean(options?.forceFullPull || inFlightForceFullPull);
+      inFlightForceFullPull = false;
 
-    let pushedCount = 0;
-    let pulledCount = 0;
+      const syncedAt = nowIsoUtc();
+      const supabase = getSupabaseClient();
 
-    // 1. PUSH local unsynced rows in dependency order
-    const unsynced = localSyncAdapter.getUnsyncedBundle(authUserId);
-    for (const table of SYNC_TABLES) {
-      const items = unsynced[table];
-      if (!items || items.length === 0) continue;
-
-      const rows = items.map((item) => mapModelToRemoteRow(table, item, authUserId));
-      const { error } = await supabase.from(table).upsert(rows, { onConflict: 'id' });
-      if (!error) {
-        localSyncAdapter.markSynced(
-          table,
-          items.map((i) => i.id)
-        );
-        pushedCount += items.length;
+      if (!supabase || !userId) {
+        syncMetadataRepository.set('last_synced_at', syncedAt);
+        return { pushedCount: 0, pulledCount: 0, syncedAt, errors: [] };
       }
-    }
 
-    // 2. PULL remote changes updated since last pull for this user
-    const pullMetaKey = `supabase_last_pull_${authUserId}`;
-    const lastPulledAt = syncMetadataRepository.get(pullMetaKey);
-
-    for (const table of SYNC_TABLES) {
-      let query = supabase.from(table).select('*').eq('user_id', authUserId);
-      if (lastPulledAt) {
-        query = query.gt('updated_at', lastPulledAt);
+      const { data: sessionData } = await supabase.auth.getSession();
+      const authUserId = sessionData.session?.user?.id;
+      if (!authUserId || authUserId !== userId) {
+        syncMetadataRepository.set('last_synced_at', syncedAt);
+        return { pushedCount: 0, pulledCount: 0, syncedAt, errors: [] };
       }
-      const { data, error } = await query;
-      if (!error && Array.isArray(data)) {
-        for (const row of data) {
-          if (localSyncAdapter.mergeRemoteRow(table, row)) {
-            pulledCount += 1;
+
+      let pushedCount = 0;
+      let pulledCount = 0;
+      const errors: string[] = [];
+
+      // 1. PUSH local unsynced rows in dependency order
+      const unsynced = localSyncAdapter.getUnsyncedBundle(authUserId);
+      for (const table of SYNC_TABLES) {
+        const items = unsynced[table];
+        if (!items || items.length === 0) continue;
+
+        const rows = items.map((item) => mapModelToRemoteRow(table, item, authUserId));
+        const { error } = await supabase.from(table).upsert(rows, { onConflict: 'id' });
+        if (error) {
+          errors.push(`${table} push: ${error.message}`);
+        } else {
+          localSyncAdapter.markSynced(
+            table,
+            items.map((i) => i.id)
+          );
+          pushedCount += items.length;
+        }
+      }
+
+      // 2. PULL remote changes updated since last pull for this user
+      const pullMetaKey = `supabase_last_pull_${authUserId}`;
+      const lastPulledAt = forceFullPull ? null : syncMetadataRepository.get(pullMetaKey);
+      const overlapIso = lastPulledAt
+        ? new Date(Math.max(0, Date.parse(lastPulledAt) - 60_000)).toISOString()
+        : null;
+      let hasPullError = false;
+
+      for (const table of SYNC_TABLES) {
+        let query = supabase.from(table).select('*').eq('user_id', authUserId);
+        if (overlapIso) {
+          query = query.gte('updated_at', overlapIso);
+        }
+        const { data, error } = await query;
+        if (error) {
+          hasPullError = true;
+          errors.push(`${table} pull: ${error.message}`);
+        } else if (Array.isArray(data)) {
+          for (const row of data) {
+            if (localSyncAdapter.mergeRemoteRow(table, row)) {
+              pulledCount += 1;
+            }
           }
         }
       }
-    }
 
-    syncMetadataRepository.set(pullMetaKey, syncedAt);
-    syncMetadataRepository.set('last_synced_at', syncedAt);
+      if (!hasPullError) {
+        syncMetadataRepository.set(pullMetaKey, syncedAt);
+      }
+      syncMetadataRepository.set('last_synced_at', syncedAt);
 
-    return {
-      pushedCount,
-      pulledCount,
-      syncedAt,
+      return {
+        pushedCount,
+        pulledCount,
+        syncedAt,
+        errors,
+      };
     };
+
+    inFlightSyncPromise = execute().finally(() => {
+      inFlightSyncPromise = null;
+    });
+    return inFlightSyncPromise;
   },
 
   /**

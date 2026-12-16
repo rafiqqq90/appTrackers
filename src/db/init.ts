@@ -13,6 +13,16 @@ export function initializeDatabase(): void {
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
 
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY NOT NULL,
+      email TEXT,
+      full_name TEXT,
+      avatar_url TEXT,
+      paid TEXT NOT NULL DEFAULT 'free',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS task_folders (
       id TEXT PRIMARY KEY NOT NULL,
       user_id TEXT NOT NULL,
@@ -230,6 +240,12 @@ export function initializeDatabase(): void {
 
   try {
     sqlite.execSync(`ALTER TABLE subscriptions ADD COLUMN paid_cycles TEXT NOT NULL DEFAULT '{}';`);
+  } catch {
+    // Column already exists
+  }
+
+  try {
+    sqlite.execSync(`ALTER TABLE users ADD COLUMN paid TEXT NOT NULL DEFAULT 'free';`);
   } catch {
     // Column already exists
   }

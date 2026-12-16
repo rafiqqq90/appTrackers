@@ -12,6 +12,18 @@ export type DiaryMood = 'productive' | 'happy' | 'calm' | 'tired';
 
 export type SyncState = 'synced' | 'syncing' | 'offline';
 
+export type UserPaidTier = 'free' | 'premium' | (string & {});
+
+export interface UserProfile {
+  id: string;
+  email: string | null;
+  fullName: string | null;
+  avatarUrl: string | null;
+  paid: UserPaidTier;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TaskFolder {
   id: string;
   userId: string;
@@ -187,4 +199,72 @@ export interface DiaryEntry {
   updatedAt: string;
   deletedAt: string | null;
   isSynced: boolean;
+}
+
+export interface ModuleSharePermissions {
+  tasks: boolean;
+  finance: boolean;
+  notes: boolean;
+}
+
+export type FriendshipStatus = 'pending' | 'accepted' | 'declined';
+
+export interface FriendUserSummary {
+  id: string;
+  email: string | null;
+  fullName: string | null;
+  avatarUrl: string | null;
+  paid: UserPaidTier;
+}
+
+export interface FriendshipRecord {
+  id: string;
+  requesterId: string;
+  addresseeId: string;
+  status: FriendshipStatus;
+  requesterShares: ModuleSharePermissions;
+  addresseeShares: ModuleSharePermissions;
+  createdAt: string;
+  updatedAt: string;
+  friend: FriendUserSummary;
+  isOutgoing: boolean;
+  myShares: ModuleSharePermissions;
+  theirShares: ModuleSharePermissions;
+}
+
+export interface SharedSpaceMember {
+  id: string;
+  spaceId: string;
+  userId: string;
+  role: 'owner' | 'member';
+  joinedAt: string;
+  user?: FriendUserSummary;
+}
+
+export interface SharedSpace {
+  id: string;
+  name: string;
+  ownerId: string;
+  createdAt: string;
+  updatedAt: string;
+  members: SharedSpaceMember[];
+}
+
+export type SharedSpaceItemType = 'task' | 'finance' | 'note';
+
+export interface SharedSpaceItem {
+  id: string;
+  spaceId: string;
+  itemType: SharedSpaceItemType;
+  title: string;
+  content: string | null;
+  amount: number | null;
+  financeKind: 'expense' | 'income' | null;
+  category: string | null;
+  itemDate: string | null;
+  isDone: boolean;
+  createdBy: string;
+  createdByName: string | null;
+  createdAt: string;
+  updatedAt: string;
 }

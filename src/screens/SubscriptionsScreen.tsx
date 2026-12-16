@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -14,7 +16,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRoute } from '@react-navigation/native';
-import * as ImagePicker from 'expo-image-picker';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -25,6 +26,7 @@ import {
   Clock,
   Eye,
   FileImage,
+  FileText,
   Funnel,
   HandCoins,
   History,
@@ -71,11 +73,13 @@ import {
   isSubscriptionExpired,
 } from '../utils/formatters';
 import { getLocalDateString, nowIsoUtc } from '../utils/id';
+import { isPdfAttachment, pickReceiptAttachment } from '../utils/attachmentPicker';
 import { useResponsive } from '../theme/useResponsive';
 import { useThemeColors } from '../theme/useTheme';
+import { useLanguage } from '../i18n/useLanguage';
 
 type ActiveSection = 'pendapatan' | 'perbelanjaan' | 'hutang' | 'analitik';
-type ActiveExpenseSubTab = 'komitmen' | 'perbelanjaan';
+type ActiveExpenseSubTab = 'komitmen' | 'perbelanjaan' | 'loan';
 type ActiveDebtSubTab = 'memberi' | 'berhutang';
 type DebtStatusFilter = 'all' | 'unsettled' | 'settled';
 
@@ -100,77 +104,65 @@ function formatDateRangeLabel(range: DateRange): string {
   return `${formatDisplayDate(range.startDate)} – ${formatDisplayDate(range.endDate)}`;
 }
 
-const CYCLE_OPTIONS: { value: BillingCycle; label: string }[] = [
-  { value: 'monthly', label: 'Bulanan' },
-  { value: 'yearly', label: 'Tahunan' },
-  { value: 'quarterly', label: 'Suku Tahun' },
-  { value: 'weekly', label: 'Mingguan' },
+const CYCLE_OPTIONS: { value: BillingCycle; label: string; labelMs: string }[] = [
+  { value: 'monthly', label: 'Monthly', labelMs: 'Bulanan' },
+  { value: 'yearly', label: 'Yearly', labelMs: 'Tahunan' },
+  { value: 'quarterly', label: 'Quarterly', labelMs: 'Suku Tahun' },
+  { value: 'weekly', label: 'Weekly', labelMs: 'Mingguan' },
 ];
 
-const STATUS_OPTIONS: { value: SubscriptionStatus; label: string }[] = [
-  { value: 'active', label: 'Aktif' },
-  { value: 'paused', label: 'Dijeda' },
-  { value: 'cancelled', label: 'Batal' },
+const STATUS_OPTIONS: { value: SubscriptionStatus; label: string; labelMs: string }[] = [
+  { value: 'active', label: 'Active', labelMs: 'Aktif' },
+  { value: 'paused', label: 'Paused', labelMs: 'Dijeda' },
+  { value: 'cancelled', label: 'Cancelled', labelMs: 'Dibatalkan' },
 ];
 
 const INCOME_CATEGORIES = [
-  'Gaji',
+  'Salary',
   'Freelance',
-  'Bisnes',
-  'Pelaburan',
+  'Business',
+  'Investment',
   'Bonus',
-  'Lain-lain',
+  'Other',
 ];
 
 const EXPENSE_CATEGORIES = [
-  'Makanan',
-  'Pengangkutan',
-  'Barangan',
-  'Bil & Utiliti',
-  'Kesihatan',
-  'Hiburan',
-  'Lain-lain',
+  'Food',
+  'Transport',
+  'Shopping',
+  'Bills & Utilities',
+  'Health',
+  'Entertainment',
+  'Other',
 ];
 
 const CUSTOM_EXPENSE_CATEGORIES_KEY = 'myrutin_custom_expense_categories';
+const LOAN_MARKER_PREFIX = '__loan__|';
+const LOAN_MARKER_ONLY = '__loan__';
 
-/**
- * Compresses web image Data URLs to <=1000px JPEG so offline localStorage never hits quota limits.
- */
-async function compressWebImageUri(uri: string): Promise<string> {
-  if (Platform.OS !== 'web' || typeof document === 'undefined') return uri;
-  return new Promise((resolve) => {
-    const img = new window.Image();
-    img.onload = () => {
-      try {
-        const maxDim = 1000;
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          const ratio = Math.min(maxDim / width, maxDim / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(uri);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
-      } catch {
-        resolve(uri);
-      }
-    };
-    img.onerror = () => resolve(uri);
-    img.src = uri;
-  });
+function isLoanSubscription(sub: Subscription): boolean {
+  const pm = sub.paymentMethod ?? '';
+  return pm === LOAN_MARKER_ONLY || pm.startsWith(LOAN_MARKER_PREFIX);
+}
+
+function getDisplayPaymentMethod(raw: string | null | undefined): string {
+  const pm = raw ?? '';
+  if (pm === LOAN_MARKER_ONLY) return '';
+  if (pm.startsWith(LOAN_MARKER_PREFIX)) {
+    return pm.slice(LOAN_MARKER_PREFIX.length);
+  }
+  return pm;
+}
+
+function encodePaymentMethod(displayValue: string, isLoan: boolean): string | null {
+  const trimmed = displayValue.trim();
+  if (!isLoan) return trimmed || null;
+  return trimmed ? `${LOAN_MARKER_PREFIX}${trimmed}` : LOAN_MARKER_ONLY;
 }
 
 export function SubscriptionsScreen() {
   const { isDark, colors } = useThemeColors();
+  const { pick } = useLanguage();
   const { isDesktop, fabIcon, fabBottom } = useResponsive();
   const route = useRoute<any>();
 
@@ -239,13 +231,13 @@ export function SubscriptionsScreen() {
     handleRefresh,
     onScroll,
     webPullHandlers,
-  } = useScreenRefresh('Kewangan');
+  } = useScreenRefresh('Finance');
 
   // Shared Category Filters
   const [selectedIncomeCategoryFilter, setSelectedIncomeCategoryFilter] =
-    useState<string>('Semua');
+    useState<string>('All');
   const [selectedCategoryFilter, setSelectedCategoryFilter] =
-    useState<string>('Semua');
+    useState<string>('All');
   const [categoryFilterModalVisible, setCategoryFilterModalVisible] =
     useState(false);
   const [savedCustomExpenseCategories, setSavedCustomExpenseCategories] =
@@ -275,7 +267,7 @@ export function SubscriptionsScreen() {
 
   const persistCustomExpenseCategory = (categoryName: string) => {
     const trimmed = categoryName.trim();
-    if (!trimmed || trimmed === 'Lain-lain' || EXPENSE_CATEGORIES.includes(trimmed)) {
+    if (!trimmed || trimmed === 'Other' || EXPENSE_CATEGORIES.includes(trimmed)) {
       return;
     }
     setSavedCustomExpenseCategories((prev) => {
@@ -305,7 +297,11 @@ export function SubscriptionsScreen() {
       setActiveSection(requestedSection);
     }
 
-    if (requestedTab === 'komitmen' || requestedTab === 'perbelanjaan') {
+    if (
+      requestedTab === 'komitmen' ||
+      requestedTab === 'perbelanjaan' ||
+      requestedTab === 'loan'
+    ) {
       setActiveSection('perbelanjaan');
       setActiveSubTab(requestedTab);
     }
@@ -321,7 +317,7 @@ export function SubscriptionsScreen() {
   const [editingIncId, setEditingIncId] = useState<string | null>(null);
   const [sourceName, setSourceName] = useState('');
   const [incAmountText, setIncAmountText] = useState('');
-  const [incCategory, setIncCategory] = useState('Gaji');
+  const [incCategory, setIncCategory] = useState('Salary');
   const [customIncCategory, setCustomIncCategory] = useState('');
   const [incomeDate, setIncomeDate] = useState(getLocalDateString());
   const [incNotes, setIncNotes] = useState('');
@@ -329,8 +325,9 @@ export function SubscriptionsScreen() {
   const [incReceiptName, setIncReceiptName] = useState<string | null>(null);
   const [initialIncForm, setInitialIncForm] = useState('');
 
-  // --- Senarai Komitmen Modal State ---
+  // --- Senarai Komitmen / Loan Modal State ---
   const [subModalVisible, setSubModalVisible] = useState(false);
+  const [subIsLoan, setSubIsLoan] = useState(false);
   const [editingSubId, setEditingSubId] = useState<string | null>(null);
   const [serviceName, setServiceName] = useState('');
   const [amountText, setAmountText] = useState('');
@@ -353,7 +350,7 @@ export function SubscriptionsScreen() {
   const [editingExpId, setEditingExpId] = useState<string | null>(null);
   const [itemName, setItemName] = useState('');
   const [expAmountText, setExpAmountText] = useState('');
-  const [expCategory, setExpCategory] = useState('Makanan');
+  const [expCategory, setExpCategory] = useState('Food');
   const [customCategory, setCustomCategory] = useState('');
   const [expenseDate, setExpenseDate] = useState(getLocalDateString());
   const [receiptUri, setReceiptUri] = useState<string | null>(null);
@@ -504,7 +501,7 @@ export function SubscriptionsScreen() {
         return false;
       }
       if (
-        selectedIncomeCategoryFilter !== 'Semua' &&
+        selectedIncomeCategoryFilter !== 'All' &&
         inc.category !== selectedIncomeCategoryFilter
       ) {
         return false;
@@ -542,43 +539,71 @@ export function SubscriptionsScreen() {
   }, [incomes, filteredIncomes]);
 
   const usedIncomeCategories = useMemo(() => {
-    const set = new Set<string>(['Semua']);
+    const set = new Set<string>(['All']);
     for (const inc of incomes) {
       if (inc.category) set.add(inc.category);
     }
     return Array.from(set);
   }, [incomes]);
 
-  // 2. Komitmen
+  // 2. Commitments & Loans
   const todayIsoForSubs = getLocalDateString();
 
-  const activeCurrentSubscriptions = useMemo(
+  const commitmentSubscriptions = useMemo(
+    () => subscriptions.filter((s) => !isLoanSubscription(s)),
+    [subscriptions]
+  );
+
+  const loanSubscriptions = useMemo(
+    () => subscriptions.filter((s) => isLoanSubscription(s)),
+    [subscriptions]
+  );
+
+  const activeCurrentCommitments = useMemo(
     () =>
-      subscriptions.filter(
+      commitmentSubscriptions.filter(
         (s) => s.status === 'active' && !isSubscriptionExpired(s, todayIsoForSubs)
       ),
-    [subscriptions, todayIsoForSubs]
+    [commitmentSubscriptions, todayIsoForSubs]
   );
+
+  const activeCurrentLoans = useMemo(
+    () =>
+      loanSubscriptions.filter(
+        (s) => s.status === 'active' && !isSubscriptionExpired(s, todayIsoForSubs)
+      ),
+    [loanSubscriptions, todayIsoForSubs]
+  );
+
+  const isViewingLoanTab = activeSubTab === 'loan';
+  const scopedRecurringSubs = isViewingLoanTab
+    ? loanSubscriptions
+    : commitmentSubscriptions;
+
+  const activeCurrentSubscriptions = isViewingLoanTab
+    ? activeCurrentLoans
+    : activeCurrentCommitments;
 
   const historicalOrInactiveSubscriptions = useMemo(
     () =>
-      subscriptions
+      scopedRecurringSubs
         .filter(
           (s) => s.status !== 'active' || isSubscriptionExpired(s, todayIsoForSubs)
         )
         .slice()
         .sort((a, b) => (b.endDate ?? '').localeCompare(a.endDate ?? '')),
-    [subscriptions, todayIsoForSubs]
+    [scopedRecurringSubs, todayIsoForSubs]
   );
 
   const filteredSubscriptions = useMemo(() => {
     if (!selectedDateRange) return activeCurrentSubscriptions;
-    return subscriptions.filter((s) =>
+    return scopedRecurringSubs.filter((s) =>
       isSubscriptionActiveInRange(s, selectedDateRange.startDate, selectedDateRange.endDate)
     );
-  }, [subscriptions, activeCurrentSubscriptions, selectedDateRange]);
+  }, [scopedRecurringSubs, activeCurrentSubscriptions, selectedDateRange]);
 
-  const { monthlyTotal, yearlyTotal } = useMemo(
+  // Combined monthly total across Commitments + Loans (used for Total Spending card)
+  const { monthlyTotal } = useMemo(
     () =>
       selectedDateRange
         ? calculateSubscriptionTotalsForRange(
@@ -590,13 +615,26 @@ export function SubscriptionsScreen() {
     [subscriptions, selectedDateRange, todayIsoForSubs]
   );
 
+  // Scoped monthly & yearly total for the active tab (Commitments OR Loan)
+  const { monthlyTotal: scopedMonthlyTotal, yearlyTotal: scopedYearlyTotal } = useMemo(
+    () =>
+      selectedDateRange
+        ? calculateSubscriptionTotalsForRange(
+            scopedRecurringSubs,
+            selectedDateRange.startDate,
+            selectedDateRange.endDate
+          )
+        : calculateSubscriptionTotals(scopedRecurringSubs, todayIsoForSubs, false),
+    [scopedRecurringSubs, selectedDateRange, todayIsoForSubs]
+  );
+
   // 3. Perbelanjaan
   const filteredExpenses = useMemo(() => {
     return expenses.filter((e) => {
       if (selectedDateRange && !isDateInRange(e.expenseDate, selectedDateRange)) {
         return false;
       }
-      if (selectedCategoryFilter !== 'Semua' && e.category !== selectedCategoryFilter) {
+      if (selectedCategoryFilter !== 'All' && e.category !== selectedCategoryFilter) {
         return false;
       }
       return true;
@@ -632,20 +670,20 @@ export function SubscriptionsScreen() {
   }, [expenses, filteredExpenses]);
 
   const allExpenseCategories = useMemo(() => {
-    const baseWithoutOther = EXPENSE_CATEGORIES.filter((c) => c !== 'Lain-lain');
+    const baseWithoutOther = EXPENSE_CATEGORIES.filter((c) => c !== 'Other');
     const customSet = new Set<string>();
     for (const c of savedCustomExpenseCategories) {
-      if (c && c !== 'Lain-lain' && !baseWithoutOther.includes(c)) {
+      if (c && c !== 'Other' && !baseWithoutOther.includes(c)) {
         customSet.add(c);
       }
     }
     for (const e of expenses) {
       const c = e.category?.trim();
-      if (c && c !== 'Lain-lain' && !baseWithoutOther.includes(c)) {
+      if (c && c !== 'Other' && !baseWithoutOther.includes(c)) {
         customSet.add(c);
       }
     }
-    return [...baseWithoutOther, ...Array.from(customSet), 'Lain-lain'];
+    return [...baseWithoutOther, ...Array.from(customSet), 'Other'];
   }, [savedCustomExpenseCategories, expenses]);
 
   const expensesInDateRange = useMemo(
@@ -674,10 +712,10 @@ export function SubscriptionsScreen() {
 
   useEffect(() => {
     if (
-      selectedCategoryFilter !== 'Semua' &&
+      selectedCategoryFilter !== 'All' &&
       !expenseCategoryCountMap.has(selectedCategoryFilter)
     ) {
-      setSelectedCategoryFilter('Semua');
+      setSelectedCategoryFilter('All');
     }
   }, [selectedCategoryFilter, expenseCategoryCountMap]);
 
@@ -702,13 +740,6 @@ export function SubscriptionsScreen() {
   const filteredDebts = useMemo(() => {
     return debtsByCurrentType
       .filter((d) => {
-        if (
-          selectedDateRange &&
-          !isDateInRange(d.debtDate, selectedDateRange) &&
-          !isDateInRange(d.dueDate, selectedDateRange)
-        ) {
-          return false;
-        }
         if (debtStatusFilter === 'unsettled' && d.isSettled) return false;
         if (debtStatusFilter === 'settled' && !d.isSettled) return false;
         return true;
@@ -718,24 +749,16 @@ export function SubscriptionsScreen() {
         if (a.isSettled !== b.isSettled) return a.isSettled ? 1 : -1;
         return b.debtDate.localeCompare(a.debtDate);
       });
-  }, [debtsByCurrentType, selectedDateRange, debtStatusFilter]);
+  }, [debtsByCurrentType, debtStatusFilter]);
 
   const debtMetrics = useMemo(() => {
-    const dateScoped = selectedDateRange
-      ? debtsByCurrentType.filter(
-          (d) =>
-            isDateInRange(d.debtDate, selectedDateRange) ||
-            isDateInRange(d.dueDate, selectedDateRange)
-        )
-      : debtsByCurrentType;
-
-    const remainingTotal = dateScoped
+    const remainingTotal = debtsByCurrentType
       .filter((d) => !d.isSettled)
       .reduce((sum, d) => sum + Math.max(0, d.amount - d.paidAmount), 0);
 
-    const grossTotal = dateScoped.reduce((sum, d) => sum + d.amount, 0);
+    const grossTotal = debtsByCurrentType.reduce((sum, d) => sum + d.amount, 0);
     return { remainingTotal, grossTotal };
-  }, [debtsByCurrentType, selectedDateRange]);
+  }, [debtsByCurrentType]);
 
   const getDefaultDateForNewEntry = () => {
     const today = getLocalDateString();
@@ -752,7 +775,7 @@ export function SubscriptionsScreen() {
     setEditingIncId(null);
     setSourceName('');
     setIncAmountText('');
-    setIncCategory('Gaji');
+    setIncCategory('Salary');
     setCustomIncCategory('');
     setIncomeDate(defaultDate);
     setIncNotes('');
@@ -762,7 +785,7 @@ export function SubscriptionsScreen() {
       JSON.stringify({
         sourceName: '',
         incAmountText: '',
-        incCategory: 'Gaji',
+        incCategory: 'Salary',
         customIncCategory: '',
         incomeDate: defaultDate,
         incNotes: '',
@@ -776,7 +799,7 @@ export function SubscriptionsScreen() {
   const openEditIncModal = (inc: Income) => {
     const initCat = INCOME_CATEGORIES.includes(inc.category)
       ? inc.category
-      : 'Lain-lain';
+      : 'Other';
     const initCustomCat = INCOME_CATEGORIES.includes(inc.category)
       ? ''
       : inc.category;
@@ -805,27 +828,50 @@ export function SubscriptionsScreen() {
     setIncModalVisible(true);
   };
 
+  const showFileTooLargeError = () => {
+    const title = pick('File Too Large', 'Saiz Fail Terlalu Besar');
+    const msg = pick(
+      'Images and PDF files must not exceed 3 MB.',
+      'Fail gambar dan PDF tidak boleh melebihi 3 MB.'
+    );
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.alert === 'function') {
+      window.alert(`${title}\n\n${msg}`);
+    } else {
+      Alert.alert(title, msg);
+    }
+  };
+
+  const renderAttachmentThumbnail = (uri: string, name?: string | null) => {
+    if (isPdfAttachment(uri, name)) {
+      return (
+        <View className="w-12 h-12 rounded-lg bg-red-500/10 border border-red-500/25 items-center justify-center">
+          <FileText size={20} color={colors.danger} />
+          <Text className="text-[9px] font-bold text-red-600 dark:text-red-400 mt-0.5">
+            PDF
+          </Text>
+        </View>
+      );
+    }
+    return (
+      <Image
+        source={{ uri }}
+        className="w-12 h-12 rounded-lg bg-zinc-200 dark:bg-[#1C1C1F]"
+        resizeMode="cover"
+      />
+    );
+  };
+
   const handlePickIncReceipt = async () => {
     try {
-      if (Platform.OS !== 'web') {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) return;
+      const picked = await pickReceiptAttachment(`slip-${formatDisplayDate(incomeDate)}.jpg`);
+      if (picked) {
+        setIncReceiptUri(picked.uri);
+        setIncReceiptName(picked.name);
       }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.75,
-        base64: false,
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        const finalUri = await compressWebImageUri(asset.uri);
-        setIncReceiptUri(finalUri);
-        setIncReceiptName(asset.fileName ?? `slip-${formatDisplayDate(incomeDate)}.jpg`);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'FILE_TOO_LARGE') {
+        showFileTooLargeError();
       }
-    } catch {
-      // ignore cancelled picker
     }
   };
 
@@ -834,7 +880,7 @@ export function SubscriptionsScreen() {
     if (!sourceName.trim() || Number.isNaN(amount) || amount <= 0) return;
 
     const resolvedCategory =
-      incCategory === 'Lain-lain' && customIncCategory.trim()
+      incCategory === 'Other' && customIncCategory.trim()
         ? customIncCategory.trim()
         : incCategory;
 
@@ -859,8 +905,9 @@ export function SubscriptionsScreen() {
     setIncModalVisible(false);
   };
 
-  // ================= HANDLERS: SENARAI KOMITMEN =================
-  const openCreateSubModal = () => {
+  // ================= HANDLERS: COMMITMENTS & LOANS =================
+  const openCreateSubModal = (asLoan: boolean = false) => {
+    setSubIsLoan(asLoan);
     setEditingSubId(null);
     setServiceName('');
     setAmountText('');
@@ -909,11 +956,13 @@ export function SubscriptionsScreen() {
     const cycleKey = getSubscriptionCycleKey(sub, selectedMonthRefIso);
     const currentCyclePayment = sub.paidCycles?.[cycleKey];
     const initEndDate = sub.endDate ?? null;
-    const initPaymentMethod = sub.paymentMethod ?? '';
+    const initIsLoan = isLoanSubscription(sub);
+    const initPaymentMethod = getDisplayPaymentMethod(sub.paymentMethod);
     const initPaid = Boolean(currentCyclePayment);
     const initReceiptUri = currentCyclePayment?.receiptUri ?? null;
     const initReceiptName = currentCyclePayment?.receiptName ?? null;
 
+    setSubIsLoan(initIsLoan);
     setEditingSubId(sub.id);
     setServiceName(sub.serviceName);
     setAmountText(String(sub.amount));
@@ -948,27 +997,17 @@ export function SubscriptionsScreen() {
 
   const handlePickSubReceipt = async () => {
     try {
-      if (Platform.OS !== 'web') {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) return;
+      const picked = await pickReceiptAttachment(
+        `commitment-receipt-${getLocalDateString()}.jpg`
+      );
+      if (picked) {
+        setSubReceiptUri(picked.uri);
+        setSubReceiptName(picked.name);
       }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.75,
-        base64: false,
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        const finalUri = await compressWebImageUri(asset.uri);
-        setSubReceiptUri(finalUri);
-        setSubReceiptName(
-          asset.fileName ?? `resit-komitmen-${getLocalDateString()}.jpg`
-        );
+    } catch (err) {
+      if (err instanceof Error && err.message === 'FILE_TOO_LARGE') {
+        showFileTooLargeError();
       }
-    } catch {
-      // ignore cancelled picker
     }
   };
 
@@ -1039,7 +1078,7 @@ export function SubscriptionsScreen() {
       endDate: normalizedEnd,
       nextBillingDate: normalizedStart,
       alertDaysBefore: [7, 3, 1],
-      paymentMethod: paymentMethod.trim() || null,
+      paymentMethod: encodePaymentMethod(paymentMethod, subIsLoan),
       status,
     });
 
@@ -1070,7 +1109,7 @@ export function SubscriptionsScreen() {
         endDate: normalizedEnd,
         nextBillingDate: normalizedStart,
         alertDaysBefore: [7, 3, 1],
-        paymentMethod: paymentMethod.trim() || null,
+        paymentMethod: encodePaymentMethod(paymentMethod, subIsLoan),
       });
 
       setSubModalVisible(false);
@@ -1103,7 +1142,7 @@ export function SubscriptionsScreen() {
         endDate: forwardEnd,
         nextBillingDate: effectiveIso,
         alertDaysBefore: [7, 3, 1],
-        paymentMethod: paymentMethod.trim() || null,
+        paymentMethod: encodePaymentMethod(paymentMethod, subIsLoan),
         status,
       });
     } else {
@@ -1139,7 +1178,7 @@ export function SubscriptionsScreen() {
         endDate: forwardEnd,
         nextBillingDate: effectiveIso,
         alertDaysBefore: [7, 3, 1],
-        paymentMethod: paymentMethod.trim() || null,
+        paymentMethod: encodePaymentMethod(paymentMethod, subIsLoan),
         status,
       });
     }
@@ -1154,7 +1193,7 @@ export function SubscriptionsScreen() {
     setEditingExpId(null);
     setItemName('');
     setExpAmountText('');
-    setExpCategory('Makanan');
+    setExpCategory('Food');
     setCustomCategory('');
     setExpenseDate(defaultDate);
     setReceiptUri(null);
@@ -1163,7 +1202,7 @@ export function SubscriptionsScreen() {
       JSON.stringify({
         itemName: '',
         expAmountText: '',
-        expCategory: 'Makanan',
+        expCategory: 'Food',
         customCategory: '',
         expenseDate: defaultDate,
         receiptUri: null,
@@ -1175,7 +1214,7 @@ export function SubscriptionsScreen() {
 
   const openEditExpModal = (exp: Expense) => {
     const knownInList = allExpenseCategories.includes(exp.category);
-    const initCat = knownInList ? exp.category : 'Lain-lain';
+    const initCat = knownInList ? exp.category : 'Other';
     const initCustomCat = knownInList ? '' : exp.category;
     setEditingExpId(exp.id);
     setItemName(exp.itemName);
@@ -1201,25 +1240,17 @@ export function SubscriptionsScreen() {
 
   const handlePickReceipt = async () => {
     try {
-      if (Platform.OS !== 'web') {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) return;
+      const picked = await pickReceiptAttachment(
+        `receipt-${formatDisplayDate(expenseDate)}.jpg`
+      );
+      if (picked) {
+        setReceiptUri(picked.uri);
+        setReceiptName(picked.name);
       }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.75,
-        base64: false,
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        const finalUri = await compressWebImageUri(asset.uri);
-        setReceiptUri(finalUri);
-        setReceiptName(asset.fileName ?? `resit-${formatDisplayDate(expenseDate)}.jpg`);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'FILE_TOO_LARGE') {
+        showFileTooLargeError();
       }
-    } catch {
-      // ignore cancelled picker
     }
   };
 
@@ -1228,7 +1259,7 @@ export function SubscriptionsScreen() {
     if (!itemName.trim() || Number.isNaN(amount) || amount <= 0) return;
 
     const resolvedCategory =
-      expCategory === 'Lain-lain' && customCategory.trim()
+      expCategory === 'Other' && customCategory.trim()
         ? customCategory.trim()
         : expCategory;
 
@@ -1259,7 +1290,7 @@ export function SubscriptionsScreen() {
 
   // ================= HANDLERS: HUTANG (MEMBERI HUTANG & BERHUTANG) =================
   const openCreateDebtModal = () => {
-    const defaultDate = getDefaultDateForNewEntry();
+    const defaultDate = getLocalDateString();
     const initType: DebtType = activeDebtTab === 'memberi' ? 'given' : 'taken';
     setEditingDebtId(null);
     setDebtType(initType);
@@ -1337,27 +1368,17 @@ export function SubscriptionsScreen() {
 
   const handlePickLatestHistoryReceipt = async () => {
     try {
-      if (Platform.OS !== 'web') {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) return;
+      const picked = await pickReceiptAttachment(
+        `debt-proof-${getLocalDateString()}.jpg`
+      );
+      if (picked) {
+        setLatestEditReceiptUri(picked.uri);
+        setLatestEditReceiptName(picked.name);
       }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.75,
-        base64: false,
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        const finalUri = await compressWebImageUri(asset.uri);
-        setLatestEditReceiptUri(finalUri);
-        setLatestEditReceiptName(
-          asset.fileName ?? `bukti-hutang-${getLocalDateString()}.jpg`
-        );
+    } catch (err) {
+      if (err instanceof Error && err.message === 'FILE_TOO_LARGE') {
+        showFileTooLargeError();
       }
-    } catch {
-      // ignore cancelled picker
     }
   };
 
@@ -1427,25 +1448,17 @@ export function SubscriptionsScreen() {
 
   const handlePickDebtReceipt = async () => {
     try {
-      if (Platform.OS !== 'web') {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) return;
+      const picked = await pickReceiptAttachment(
+        `debt-proof-${formatDisplayDate(debtDate)}.jpg`
+      );
+      if (picked) {
+        setDebtReceiptUri(picked.uri);
+        setDebtReceiptName(picked.name);
       }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.75,
-        base64: false,
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        const finalUri = await compressWebImageUri(asset.uri);
-        setDebtReceiptUri(finalUri);
-        setDebtReceiptName(asset.fileName ?? `bukti-hutang-${formatDisplayDate(debtDate)}.jpg`);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'FILE_TOO_LARGE') {
+        showFileTooLargeError();
       }
-    } catch {
-      // ignore cancelled picker
     }
   };
 
@@ -1496,16 +1509,36 @@ export function SubscriptionsScreen() {
 
   const headerSubtitle =
     activeSection === 'pendapatan'
-      ? `${incomes.length} pendapatan`
+      ? pick(
+          `${incomes.length} ${incomes.length === 1 ? 'income' : 'incomes'}`,
+          `${incomes.length} pendapatan`
+        )
       : activeSection === 'analitik'
-      ? 'Analitik aliran tunai'
+      ? pick('Cash flow analytics', 'Analitik aliran tunai')
       : activeSection === 'hutang'
       ? activeDebtTab === 'memberi'
-        ? `${unsettledGivenCount} memberi hutang belum selesai`
-        : `${unsettledTakenCount} berhutang belum selesai`
+        ? pick(
+            `${unsettledGivenCount} unsettled lent`,
+            `${unsettledGivenCount} beri hutang belum selesai`
+          )
+        : pick(
+            `${unsettledTakenCount} unsettled owed`,
+            `${unsettledTakenCount} hutang belum selesai`
+          )
       : activeSubTab === 'komitmen'
-      ? `${activeCurrentSubscriptions.length} komitmen aktif`
-      : `${expenses.length} perbelanjaan`;
+      ? pick(
+          `${activeCurrentCommitments.length} active ${activeCurrentCommitments.length === 1 ? 'commitment' : 'commitments'}`,
+          `${activeCurrentCommitments.length} komitmen aktif`
+        )
+      : activeSubTab === 'loan'
+      ? pick(
+          `${activeCurrentLoans.length} active ${activeCurrentLoans.length === 1 ? 'loan' : 'loans'}`,
+          `${activeCurrentLoans.length} pinjaman aktif`
+        )
+      : pick(
+          `${expenses.length} ${expenses.length === 1 ? 'expense' : 'expenses'}`,
+          `${expenses.length} perbelanjaan`
+        );
 
   const handlePressFab = () => {
     if (activeSection === 'pendapatan') {
@@ -1513,7 +1546,9 @@ export function SubscriptionsScreen() {
     } else if (activeSection === 'hutang') {
       openCreateDebtModal();
     } else if (activeSubTab === 'komitmen') {
-      openCreateSubModal();
+      openCreateSubModal(false);
+    } else if (activeSubTab === 'loan') {
+      openCreateSubModal(true);
     } else {
       openCreateExpModal();
     }
@@ -1521,7 +1556,7 @@ export function SubscriptionsScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-[#F7F7F8] dark:bg-[#0A0A0B]" edges={['top']}>
-      <SyncStatusHeader title="Kewangan" subtitle={headerSubtitle} />
+      <SyncStatusHeader title={pick('Finance', 'Kewangan')} subtitle={headerSubtitle} />
 
       <PullRefreshSpacer
         pullDistance={pullDistance}
@@ -1571,7 +1606,7 @@ export function SubscriptionsScreen() {
                   : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
-              Pendapatan
+              {pick('Income', 'Pendapatan')}
             </Text>
           </Pressable>
 
@@ -1591,7 +1626,7 @@ export function SubscriptionsScreen() {
                   : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
-              Pengeluaran
+              {pick('Spending', 'Pengeluaran')}
             </Text>
           </Pressable>
 
@@ -1611,7 +1646,7 @@ export function SubscriptionsScreen() {
                   : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
-              Hutang
+              {pick('Debts', 'Hutang')}
             </Text>
             {unsettledGivenCount + unsettledTakenCount > 0 ? (
               <Text
@@ -1639,15 +1674,14 @@ export function SubscriptionsScreen() {
                   : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
-              Analitik
+              {pick('Analytics', 'Analitik')}
             </Text>
           </Pressable>
         </View>
 
-        {/* 2. Month & Year Selector Bar — top of Pendapatan, Pengeluaran & Hutang (matches Analitik) */}
+        {/* 2. Month & Year Selector Bar — top of Income & Spending */}
         {activeSection === 'pendapatan' ||
-        activeSection === 'perbelanjaan' ||
-        activeSection === 'hutang' ? (
+        activeSection === 'perbelanjaan' ? (
           <MonthYearSelector
             year={viewYear}
             month={viewMonth}
@@ -1660,7 +1694,7 @@ export function SubscriptionsScreen() {
           <>
             <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] px-4 py-3 items-center">
               <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
-                Jumlah Pengeluaran
+                {pick('Total Spending', 'Jumlah Pengeluaran')}
               </Text>
 
               <Text
@@ -1687,7 +1721,7 @@ export function SubscriptionsScreen() {
                       : 'text-zinc-500 dark:text-zinc-400'
                   }`}
                 >
-                  Perbelanjaan
+                  {pick('Expenses', 'Perbelanjaan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -1699,26 +1733,53 @@ export function SubscriptionsScreen() {
 
               <Pressable
                 onPress={() => setActiveSubTab('komitmen')}
-                className={`flex-1 py-1.5 px-3 rounded-lg items-center justify-center flex-row gap-1.5 ${
+                className={`flex-1 py-1.5 px-2 rounded-lg items-center justify-center flex-row gap-1.5 ${
                   activeSubTab === 'komitmen'
                     ? 'bg-white dark:bg-[#1C1C20] border border-zinc-200/80 dark:border-[#2A2A30]'
                     : ''
                 }`}
               >
                 <Text
-                  className={`text-[13.5px] font-semibold ${
+                  numberOfLines={1}
+                  className={`text-[13px] font-semibold ${
                     activeSubTab === 'komitmen'
                       ? 'text-zinc-900 dark:text-[#F4F4F5]'
                       : 'text-zinc-500 dark:text-zinc-400'
                   }`}
                 >
-                  Komitmen
+                  {pick('Commitments', 'Komitmen')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
                   className="text-[12px] text-zinc-400 dark:text-zinc-500"
                 >
-                  {activeCurrentSubscriptions.length}
+                  {activeCurrentCommitments.length}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => setActiveSubTab('loan')}
+                className={`flex-1 py-1.5 px-2 rounded-lg items-center justify-center flex-row gap-1.5 ${
+                  activeSubTab === 'loan'
+                    ? 'bg-white dark:bg-[#1C1C20] border border-zinc-200/80 dark:border-[#2A2A30]'
+                    : ''
+                }`}
+              >
+                <Text
+                  numberOfLines={1}
+                  className={`text-[13px] font-semibold ${
+                    activeSubTab === 'loan'
+                      ? 'text-zinc-900 dark:text-[#F4F4F5]'
+                      : 'text-zinc-500 dark:text-zinc-400'
+                  }`}
+                >
+                  {pick('Loan', 'Pinjaman')}
+                </Text>
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className="text-[12px] text-zinc-400 dark:text-zinc-500"
+                >
+                  {activeCurrentLoans.length}
                 </Text>
               </Pressable>
             </View>
@@ -1743,7 +1804,7 @@ export function SubscriptionsScreen() {
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
-                Memberi Hutang
+                {pick('Lent', 'Memberi Hutang')}
               </Text>
               <Text
                 style={{ fontVariant: ['tabular-nums'] }}
@@ -1768,7 +1829,7 @@ export function SubscriptionsScreen() {
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
-                Berhutang
+                {pick('Owed', 'Berhutang')}
               </Text>
               <Text
                 style={{ fontVariant: ['tabular-nums'] }}
@@ -1789,11 +1850,17 @@ export function SubscriptionsScreen() {
                 <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
                   {selectedDateRange
                     ? selectedDateRange.startDate === selectedDateRange.endDate
-                      ? `Pada ${formatDateRangeLabel(selectedDateRange)}`
+                      ? pick(
+                          `On ${formatDateRangeLabel(selectedDateRange)}`,
+                          `Pada ${formatDateRangeLabel(selectedDateRange)}`
+                        )
                       : formatDateRangeLabel(selectedDateRange)
-                    : selectedIncomeCategoryFilter !== 'Semua'
-                    ? `Kategori: ${selectedIncomeCategoryFilter}`
-                    : 'Jumlah Pendapatan'}
+                    : selectedIncomeCategoryFilter !== 'All'
+                    ? pick(
+                        `Category: ${selectedIncomeCategoryFilter}`,
+                        `Kategori: ${selectedIncomeCategoryFilter}`
+                      )
+                    : pick('Total Income', 'Jumlah Pendapatan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -1807,7 +1874,7 @@ export function SubscriptionsScreen() {
 
               <View className="flex-1 px-4 py-3.5">
                 <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
-                  Pendapatan Bulan Ini
+                  {pick("This Month's Income", 'Pendapatan Bulan Ini')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -1844,7 +1911,7 @@ export function SubscriptionsScreen() {
                             : 'text-zinc-600 dark:text-zinc-400'
                         }`}
                       >
-                        {cat}
+                        {cat === 'All' ? pick('All', 'Semua') : cat}
                       </Text>
                     </Pressable>
                   );
@@ -1857,8 +1924,11 @@ export function SubscriptionsScreen() {
               <View className="flex-row items-center justify-between px-0.5 mb-2">
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                   {selectedDateRange
-                    ? `Pendapatan (${formatDateRangeLabel(selectedDateRange)})`
-                    : 'Pendapatan'}
+                    ? pick(
+                        `Income (${formatDateRangeLabel(selectedDateRange)})`,
+                        `Pendapatan (${formatDateRangeLabel(selectedDateRange)})`
+                      )
+                    : pick('Income', 'Pendapatan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -1872,11 +1942,14 @@ export function SubscriptionsScreen() {
                 <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center">
                   <Text className="text-[16px] font-medium text-zinc-800 dark:text-zinc-200">
                     {selectedDateRange
-                      ? `Tiada pendapatan pada ${formatDateRangeLabel(selectedDateRange)}`
-                      : 'Belum ada pendapatan direkodkan'}
+                      ? pick(
+                          `No income in ${formatDateRangeLabel(selectedDateRange)}`,
+                          `Tiada pendapatan pada ${formatDateRangeLabel(selectedDateRange)}`
+                        )
+                      : pick('No income recorded yet', 'Belum ada rekod pendapatan')}
                   </Text>
                   <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                    Tekan + untuk tambah pendapatan.
+                    {pick('Tap + to add income.', 'Tekan + untuk tambah pendapatan.')}
                   </Text>
                 </View>
               ) : (
@@ -1900,7 +1973,7 @@ export function SubscriptionsScreen() {
                             {isToday ? (
                               <View className="px-1.5 py-0.5 rounded bg-zinc-200/80 dark:bg-[#1C1C1F]">
                                 <Text className="text-[12px] font-medium text-zinc-600 dark:text-zinc-400">
-                                  Hari Ini
+                                  {pick('Today', 'Hari Ini')}
                                 </Text>
                               </View>
                             ) : null}
@@ -2002,8 +2075,8 @@ export function SubscriptionsScreen() {
               <View className="flex-1 px-4 py-3.5">
                 <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
                   {activeDebtTab === 'memberi'
-                    ? 'Baki Belum Dikutip'
-                    : 'Baki Perlu Dibayar'}
+                    ? pick('Remaining to Collect', 'Baki Untuk Dikutip')
+                    : pick('Remaining to Pay', 'Baki Untuk Dibayar')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -2022,8 +2095,8 @@ export function SubscriptionsScreen() {
               <View className="flex-1 px-4 py-3.5">
                 <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
                   {activeDebtTab === 'memberi'
-                    ? 'Jumlah Memberi Hutang'
-                    : 'Jumlah Berhutang'}
+                    ? pick('Total Lent', 'Jumlah Memberi Hutang')
+                    : pick('Total Owed', 'Jumlah Berhutang')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -2039,9 +2112,9 @@ export function SubscriptionsScreen() {
               <View className="flex-row items-center gap-1.5">
                 {(
                   [
-                    { key: 'all', label: 'Semua' },
-                    { key: 'unsettled', label: 'Belum Selesai' },
-                    { key: 'settled', label: 'Selesai' },
+                    { key: 'all', label: pick('All', 'Semua') },
+                    { key: 'unsettled', label: pick('Unsettled', 'Belum Selesai') },
+                    { key: 'settled', label: pick('Settled', 'Selesai') },
                   ] as { key: DebtStatusFilter; label: string }[]
                 ).map((opt) => {
                   const active = debtStatusFilter === opt.key;
@@ -2075,8 +2148,8 @@ export function SubscriptionsScreen() {
               <View className="flex-row items-center justify-between px-0.5 mb-2">
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                   {activeDebtTab === 'memberi'
-                    ? 'Memberi Hutang'
-                    : 'Berhutang'}
+                    ? pick('Lent', 'Memberi Hutang')
+                    : pick('Owed', 'Berhutang')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -2090,11 +2163,11 @@ export function SubscriptionsScreen() {
                 <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center">
                   <Text className="text-[16px] font-medium text-zinc-800 dark:text-zinc-200">
                     {activeDebtTab === 'memberi'
-                      ? 'Tiada rekod memberi hutang'
-                      : 'Tiada rekod berhutang'}
+                      ? pick('No lent records', 'Tiada rekod memberi hutang')
+                      : pick('No owed records', 'Tiada rekod berhutang')}
                   </Text>
                   <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                    Tekan + untuk tambah rekod.
+                    {pick('Tap + to add a record.', 'Tekan + untuk tambah rekod.')}
                   </Text>
                 </View>
               ) : (
@@ -2140,7 +2213,7 @@ export function SubscriptionsScreen() {
                               {debt.isSettled ? (
                                 <View className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25">
                                   <Text className="text-[12px] font-medium text-emerald-600 dark:text-emerald-400">
-                                    Selesai
+                                    {pick('Settled', 'Selesai')}
                                   </Text>
                                 </View>
                               ) : null}
@@ -2177,13 +2250,16 @@ export function SubscriptionsScreen() {
                                       : 'text-zinc-500 dark:text-zinc-400'
                                   }`}
                                 >
-                                  Jangka bayar: {formatDisplayDate(debt.dueDate)}
+                                  {pick('Due:', 'Tamat:')} {formatDisplayDate(debt.dueDate)}
                                   {dueDays !== null
                                     ? dueDays < 0
-                                      ? ` (Lewat ${Math.abs(dueDays)}h)`
+                                      ? pick(
+                                          ` (${Math.abs(dueDays)}d overdue)`,
+                                          ` (lewat ${Math.abs(dueDays)} hari)`
+                                        )
                                       : dueDays === 0
-                                      ? ' (Hari ini)'
-                                      : ` (${dueDays}h lagi)`
+                                      ? pick(' (Today)', ' (Hari Ini)')
+                                      : pick(` (in ${dueDays}d)`, ` (dalam ${dueDays} hari)`)
                                     : ''}
                                 </Text>
                               </View>
@@ -2201,7 +2277,7 @@ export function SubscriptionsScreen() {
                                   style={{ fontVariant: ['tabular-nums'] }}
                                   className="text-[12px] text-zinc-400 dark:text-zinc-500 mt-0.5"
                                 >
-                                  Dibayar {formatCurrency(debt.paidAmount)} / {formatCurrency(debt.amount)}
+                                  {pick('Paid', 'Dibayar')} {formatCurrency(debt.paidAmount)} / {formatCurrency(debt.amount)}
                                 </Text>
                               </View>
                             ) : null}
@@ -2220,7 +2296,7 @@ export function SubscriptionsScreen() {
                             </Text>
                             {hasPartial ? (
                               <Text className="text-[12px] text-zinc-400 dark:text-zinc-500 mt-0.5">
-                                Baki
+                                {pick('Remaining', 'Baki')}
                               </Text>
                             ) : null}
                           </View>
@@ -2232,20 +2308,22 @@ export function SubscriptionsScreen() {
               )}
             </View>
           </>
-        ) : activeSubTab === 'komitmen' ? (
-          /* ================= SECTION 2A: SENARAI KOMITMEN ================= */
+        ) : activeSubTab === 'komitmen' || activeSubTab === 'loan' ? (
+          /* ================= SECTION 2A: COMMITMENTS / LOANS LIST ================= */
           <>
-            {/* Dual-Metric Commitment Summary */}
+            {/* Dual-Metric Summary */}
             <View className="bg-white dark:bg-[#141416] rounded-xl border border-zinc-200/90 dark:border-[#242428] flex-row overflow-hidden">
               <View className="flex-1 px-4 py-3.5">
                 <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
-                  Komitmen Bulanan
+                  {isViewingLoanTab
+                    ? pick('Monthly Loans', 'Pinjaman Bulanan')
+                    : pick('Monthly Commitments', 'Komitmen Bulanan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
                   className="text-[19px] md:text-[21px] lg:text-[23px] font-semibold text-zinc-900 dark:text-[#F4F4F5] mt-1"
                 >
-                  {formatCurrency(monthlyTotal)}
+                  {formatCurrency(scopedMonthlyTotal)}
                 </Text>
               </View>
 
@@ -2253,24 +2331,34 @@ export function SubscriptionsScreen() {
 
               <View className="flex-1 px-4 py-3.5">
                 <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
-                  Anggaran Tahunan
+                  {pick('Yearly Estimate', 'Anggaran Tahunan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
                   className="text-[19px] md:text-[21px] lg:text-[23px] font-semibold text-zinc-600 dark:text-zinc-300 mt-1"
                 >
-                  {formatCurrency(yearlyTotal)}
+                  {formatCurrency(scopedYearlyTotal)}
                 </Text>
               </View>
             </View>
 
-            {/* Senarai Komitmen List */}
+            {/* Commitments / Loans List */}
             <View>
               <View className="flex-row items-center justify-between px-0.5 mb-2">
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                   {selectedDateRange
-                    ? `Komitmen (${formatDateRangeLabel(selectedDateRange)})`
-                    : 'Komitmen'}
+                    ? isViewingLoanTab
+                      ? pick(
+                          `Loans (${formatDateRangeLabel(selectedDateRange)})`,
+                          `Pinjaman (${formatDateRangeLabel(selectedDateRange)})`
+                        )
+                      : pick(
+                          `Commitments (${formatDateRangeLabel(selectedDateRange)})`,
+                          `Komitmen (${formatDateRangeLabel(selectedDateRange)})`
+                        )
+                    : isViewingLoanTab
+                    ? pick('Loans', 'Pinjaman')
+                    : pick('Commitments', 'Komitmen')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -2284,13 +2372,25 @@ export function SubscriptionsScreen() {
                 <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center">
                   <Text className="text-[16px] font-medium text-zinc-800 dark:text-zinc-200">
                     {selectedDateRange
-                      ? `Tiada bil komitmen pada ${formatDateRangeLabel(selectedDateRange)}`
-                      : 'Tiada komitmen direkodkan'}
+                      ? isViewingLoanTab
+                        ? pick(
+                            `No loans in ${formatDateRangeLabel(selectedDateRange)}`,
+                            `Tiada pinjaman pada ${formatDateRangeLabel(selectedDateRange)}`
+                          )
+                        : pick(
+                            `No commitments in ${formatDateRangeLabel(selectedDateRange)}`,
+                            `Tiada komitmen pada ${formatDateRangeLabel(selectedDateRange)}`
+                          )
+                      : isViewingLoanTab
+                      ? pick('No loans recorded', 'Belum ada rekod pinjaman')
+                      : pick('No commitments recorded', 'Belum ada rekod komitmen')}
                   </Text>
                   <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
                     {selectedDateRange
-                      ? 'Tukar bulan atau tekan +.'
-                      : 'Tekan + untuk tambah komitmen.'}
+                      ? pick('Switch month or tap +.', 'Tukar bulan atau tekan +.')
+                      : isViewingLoanTab
+                      ? pick('Tap + to add a loan.', 'Tekan + untuk tambah pinjaman.')
+                      : pick('Tap + to add a commitment.', 'Tekan + untuk tambah komitmen.')}
                   </Text>
                 </View>
               ) : (
@@ -2320,10 +2420,16 @@ export function SubscriptionsScreen() {
                       sub.startDate && sub.endDate
                         ? `${formatDisplayDate(sub.startDate)} – ${formatDisplayDate(sub.endDate)}`
                         : sub.startDate
-                        ? `Mula ${formatDisplayDate(sub.startDate)} · Berterusan`
+                        ? pick(
+                            `Starts ${formatDisplayDate(sub.startDate)} · Ongoing`,
+                            `Mula ${formatDisplayDate(sub.startDate)} · Berterusan`
+                          )
                         : sub.endDate
-                        ? `Hingga ${formatDisplayDate(sub.endDate)}`
-                        : 'Sentiasa ada';
+                        ? pick(
+                            `Until ${formatDisplayDate(sub.endDate)}`,
+                            `Sehingga ${formatDisplayDate(sub.endDate)}`
+                          )
+                        : pick('Ongoing', 'Berterusan');
 
                     return (
                       <Pressable
@@ -2351,31 +2457,36 @@ export function SubscriptionsScreen() {
                                 <View className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 flex-row items-center gap-1">
                                   <Check size={10} color="#10B981" strokeWidth={2.6} />
                                   <Text className="text-[12px] font-medium text-emerald-600 dark:text-emerald-400">
-                                    Dibayar
+                                    {pick('Paid', 'Dibayar')}
                                   </Text>
                                 </View>
                               ) : isInactive ? (
                                 <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200 dark:border-[#2A2A30]">
                                   <Text className="text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
-                                    {sub.status === 'paused' ? 'Dijeda' : 'Batal'}
+                                    {sub.status === 'paused'
+                                      ? pick('Paused', 'Dijeda')
+                                      : pick('Cancelled', 'Dibatalkan')}
                                   </Text>
                                 </View>
                               ) : isExpired ? (
                                 <View className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200 dark:border-[#2A2A30]">
                                   <Text className="text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
-                                    Tamat
+                                    {pick('Ended', 'Tamat')}
                                   </Text>
                                 </View>
                               ) : days === 0 ? (
                                 <View className="px-1.5 py-0.5 rounded bg-red-500/10 border border-red-500/20">
                                   <Text className="text-[12px] font-medium text-red-600 dark:text-red-400">
-                                    Hari ini
+                                    {pick('Today', 'Hari Ini')}
                                   </Text>
                                 </View>
                               ) : days !== null && days > 0 && days <= 3 ? (
                                 <View className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/20">
                                   <Text className="text-[12px] font-medium text-amber-700 dark:text-amber-400">
-                                    {days} hari lagi
+                                    {pick(
+                                      `In ${days} ${days === 1 ? 'day' : 'days'}`,
+                                      `Dalam ${days} hari`
+                                    )}
                                   </Text>
                                 </View>
                               ) : null}
@@ -2387,7 +2498,7 @@ export function SubscriptionsScreen() {
                               className="text-[13.5px] text-zinc-500 dark:text-zinc-500 mt-0.5"
                             >
                               {periodLabel}
-                              {sub.paymentMethod ? ` · ${sub.paymentMethod}` : ''}
+                              {getDisplayPaymentMethod(sub.paymentMethod) ? ` · ${getDisplayPaymentMethod(sub.paymentMethod)}` : ''}
                             </Text>
                           </View>
                         </View>
@@ -2400,8 +2511,10 @@ export function SubscriptionsScreen() {
                             {formatCurrency(sub.amount, sub.currency)}
                           </Text>
                           <Text className="text-[12.5px] text-zinc-400 dark:text-zinc-500 mt-0.5">
-                            {CYCLE_OPTIONS.find((c) => c.value === sub.billingCycle)
-                              ?.label ?? sub.billingCycle}
+                            {(() => {
+                              const opt = CYCLE_OPTIONS.find((c) => c.value === sub.billingCycle);
+                              return opt ? pick(opt.label, opt.labelMs) : sub.billingCycle;
+                            })()}
                           </Text>
                         </View>
                       </Pressable>
@@ -2416,7 +2529,9 @@ export function SubscriptionsScreen() {
               <View>
                 <View className="flex-row items-center justify-between px-0.5 mb-2">
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                    Rekod Bil Lama / Tamat
+                    {isViewingLoanTab
+                      ? pick('Past / Ended Loans', 'Pinjaman Lama / Tamat')
+                      : pick('Past / Ended Commitments', 'Komitmen Lama / Tamat')}
                   </Text>
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
@@ -2433,10 +2548,16 @@ export function SubscriptionsScreen() {
                       sub.startDate && sub.endDate
                         ? `${formatDisplayDate(sub.startDate)} – ${formatDisplayDate(sub.endDate)}`
                         : sub.endDate
-                        ? `Sehingga ${formatDisplayDate(sub.endDate)}`
+                        ? pick(
+                            `Until ${formatDisplayDate(sub.endDate)}`,
+                            `Sehingga ${formatDisplayDate(sub.endDate)}`
+                          )
                         : sub.startDate
-                        ? `Mula ${formatDisplayDate(sub.startDate)}`
-                        : 'Sentiasa ada';
+                        ? pick(
+                            `Started ${formatDisplayDate(sub.startDate)}`,
+                            `Mula ${formatDisplayDate(sub.startDate)}`
+                          )
+                        : pick('Ongoing', 'Berterusan');
 
                     return (
                       <Pressable
@@ -2462,9 +2583,9 @@ export function SubscriptionsScreen() {
                                 <Text className="text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
                                   {isInactive
                                     ? sub.status === 'paused'
-                                      ? 'Dijeda'
-                                      : 'Batal'
-                                    : 'Bil Lama'}
+                                      ? pick('Paused', 'Dijeda')
+                                      : pick('Cancelled', 'Dibatalkan')
+                                    : pick('Past Bill', 'Bil Lama')}
                                 </Text>
                               </View>
                             </View>
@@ -2474,7 +2595,7 @@ export function SubscriptionsScreen() {
                               className="text-[13px] text-zinc-500 dark:text-zinc-500 mt-0.5"
                             >
                               {periodLabel}
-                              {sub.paymentMethod ? ` · ${sub.paymentMethod}` : ''}
+                              {getDisplayPaymentMethod(sub.paymentMethod) ? ` · ${getDisplayPaymentMethod(sub.paymentMethod)}` : ''}
                             </Text>
                           </View>
                         </View>
@@ -2487,8 +2608,10 @@ export function SubscriptionsScreen() {
                             {formatCurrency(sub.amount, sub.currency)}
                           </Text>
                           <Text className="text-[12px] text-zinc-400 dark:text-zinc-500 mt-0.5">
-                            {CYCLE_OPTIONS.find((c) => c.value === sub.billingCycle)
-                              ?.label ?? sub.billingCycle}
+                            {(() => {
+                              const opt = CYCLE_OPTIONS.find((c) => c.value === sub.billingCycle);
+                              return opt ? pick(opt.label, opt.labelMs) : sub.billingCycle;
+                            })()}
                           </Text>
                         </View>
                       </Pressable>
@@ -2507,11 +2630,17 @@ export function SubscriptionsScreen() {
                 <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
                   {selectedDateRange
                     ? selectedDateRange.startDate === selectedDateRange.endDate
-                      ? `Pada ${formatDateRangeLabel(selectedDateRange)}`
+                      ? pick(
+                          `On ${formatDateRangeLabel(selectedDateRange)}`,
+                          `Pada ${formatDateRangeLabel(selectedDateRange)}`
+                        )
                       : formatDateRangeLabel(selectedDateRange)
-                    : selectedCategoryFilter !== 'Semua'
-                    ? `Kategori: ${selectedCategoryFilter}`
-                    : 'Jumlah Perbelanjaan'}
+                    : selectedCategoryFilter !== 'All'
+                    ? pick(
+                        `Category: ${selectedCategoryFilter}`,
+                        `Kategori: ${selectedCategoryFilter}`
+                      )
+                    : pick('Total Expenses', 'Jumlah Perbelanjaan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -2525,7 +2654,7 @@ export function SubscriptionsScreen() {
 
               <View className="flex-1 px-4 py-3.5">
                 <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
-                  Perbelanjaan Bulan Ini
+                  {pick("This Month's Expenses", 'Perbelanjaan Bulan Ini')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -2536,29 +2665,29 @@ export function SubscriptionsScreen() {
               </View>
             </View>
 
-            {/* Category Filter Bar: Semua + Funnel Button */}
+            {/* Category Filter Bar: All + Funnel Button */}
             <View className="flex-row items-center gap-1.5 py-0.5">
               <Pressable
-                onPress={() => setSelectedCategoryFilter('Semua')}
+                onPress={() => setSelectedCategoryFilter('All')}
                 className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 shrink-0 ${
-                  selectedCategoryFilter === 'Semua'
+                  selectedCategoryFilter === 'All'
                     ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
                     : 'bg-white dark:bg-[#141416] border-zinc-200 dark:border-[#242428]'
                 }`}
               >
                 <Text
                   className={`text-[13.5px] font-semibold ${
-                    selectedCategoryFilter === 'Semua'
+                    selectedCategoryFilter === 'All'
                       ? 'text-white dark:text-[#0A0A0B]'
                       : 'text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
-                  Semua
+                  {pick('All', 'Semua')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
                   className={`text-[12px] ${
-                    selectedCategoryFilter === 'Semua'
+                    selectedCategoryFilter === 'All'
                       ? 'text-zinc-300 dark:text-zinc-600'
                       : 'text-zinc-400 dark:text-zinc-500'
                   }`}
@@ -2570,9 +2699,12 @@ export function SubscriptionsScreen() {
               <Pressable
                 onPress={() => setCategoryFilterModalVisible(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Tapis mengikut kategori perbelanjaan"
+                accessibilityLabel={pick(
+                  'Filter by expense category',
+                  'Tapis ikut kategori perbelanjaan'
+                )}
                 className={`px-3 py-1.5 rounded-lg border flex-row items-center gap-1.5 flex-shrink min-w-0 ${
-                  selectedCategoryFilter !== 'Semua'
+                  selectedCategoryFilter !== 'All'
                     ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
                     : 'bg-white dark:bg-[#141416] border-zinc-200 dark:border-[#242428]'
                 }`}
@@ -2580,7 +2712,7 @@ export function SubscriptionsScreen() {
                 <Funnel
                   size={13}
                   color={
-                    selectedCategoryFilter !== 'Semua'
+                    selectedCategoryFilter !== 'All'
                       ? isDark
                         ? '#0A0A0B'
                         : '#FFFFFF'
@@ -2591,16 +2723,16 @@ export function SubscriptionsScreen() {
                 <Text
                   numberOfLines={1}
                   className={`text-[13.5px] font-semibold flex-shrink ${
-                    selectedCategoryFilter !== 'Semua'
+                    selectedCategoryFilter !== 'All'
                       ? 'text-white dark:text-[#0A0A0B]'
                       : 'text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
-                  {selectedCategoryFilter !== 'Semua'
+                  {selectedCategoryFilter !== 'All'
                     ? selectedCategoryFilter
-                    : 'Kategori'}
+                    : pick('Category', 'Kategori')}
                 </Text>
-                {selectedCategoryFilter !== 'Semua' ? (
+                {selectedCategoryFilter !== 'All' ? (
                   <Text
                     style={{ fontVariant: ['tabular-nums'] }}
                     className="text-[12px] text-zinc-300 dark:text-zinc-600 shrink-0"
@@ -2611,7 +2743,7 @@ export function SubscriptionsScreen() {
                 <ChevronDown
                   size={13}
                   color={
-                    selectedCategoryFilter !== 'Semua'
+                    selectedCategoryFilter !== 'All'
                       ? isDark
                         ? '#0A0A0B'
                         : '#FFFFFF'
@@ -2622,13 +2754,16 @@ export function SubscriptionsScreen() {
               </Pressable>
             </View>
 
-            {/* Senarai Perbelanjaan List */}
+            {/* Expenses List */}
             <View>
               <View className="flex-row items-center justify-between px-0.5 mb-2">
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
                   {selectedDateRange
-                    ? `Perbelanjaan (${formatDateRangeLabel(selectedDateRange)})`
-                    : 'Perbelanjaan'}
+                    ? pick(
+                        `Expenses (${formatDateRangeLabel(selectedDateRange)})`,
+                        `Perbelanjaan (${formatDateRangeLabel(selectedDateRange)})`
+                      )
+                    : pick('Expenses', 'Perbelanjaan')}
                 </Text>
                 <Text
                   style={{ fontVariant: ['tabular-nums'] }}
@@ -2642,11 +2777,14 @@ export function SubscriptionsScreen() {
                 <View className="bg-white dark:bg-[#141416] rounded-xl p-5 border border-zinc-200/90 dark:border-[#242428] items-center">
                   <Text className="text-[16px] font-medium text-zinc-800 dark:text-zinc-200">
                     {selectedDateRange
-                      ? `Tiada perbelanjaan pada ${formatDateRangeLabel(selectedDateRange)}`
-                      : 'Belum ada perbelanjaan direkodkan'}
+                      ? pick(
+                          `No expenses in ${formatDateRangeLabel(selectedDateRange)}`,
+                          `Tiada perbelanjaan pada ${formatDateRangeLabel(selectedDateRange)}`
+                        )
+                      : pick('No expenses recorded yet', 'Belum ada rekod perbelanjaan')}
                   </Text>
                   <Text className="text-[14px] text-zinc-500 dark:text-zinc-500 mt-1 text-center">
-                    Tekan + untuk tambah perbelanjaan.
+                    {pick('Tap + to add an expense.', 'Tekan + untuk tambah perbelanjaan.')}
                   </Text>
                 </View>
               ) : (
@@ -2670,7 +2808,7 @@ export function SubscriptionsScreen() {
                             {isToday ? (
                               <View className="px-1.5 py-0.5 rounded bg-zinc-200/80 dark:bg-[#1C1C1F]">
                                 <Text className="text-[12px] font-medium text-zinc-600 dark:text-zinc-400">
-                                  Hari Ini
+                                  {pick('Today', 'Hari Ini')}
                                 </Text>
                               </View>
                             ) : null}
@@ -2725,7 +2863,7 @@ export function SubscriptionsScreen() {
                                   >
                                     <Receipt size={10} color={colors.success} />
                                     <Text className="text-[12px] font-medium text-emerald-600 dark:text-emerald-400">
-                                      Resit
+                                      {pick('Receipt', 'Resit')}
                                     </Text>
                                   </Pressable>
                                 ) : null}
@@ -2761,18 +2899,25 @@ export function SubscriptionsScreen() {
         </Pressable>
       ) : null}
 
-      {/* ================= MODAL 0: TAMBAH / KEMAS KINI PENDAPATAN ================= */}
+      {/* ================= MODAL 0: ADD / EDIT INCOME ================= */}
       <FormModal
         visible={incModalVisible}
-        title={editingIncId ? 'Kemas Kini Pendapatan' : 'Rekod Pendapatan Baru'}
+        title={
+          editingIncId
+            ? pick('Edit Income', 'Edit Pendapatan')
+            : pick('New Income', 'Pendapatan Baharu')
+        }
         onClose={() => setIncModalVisible(false)}
         onSave={handleSaveInc}
         onDelete={
           editingIncId
             ? () =>
                 setPendingDelete({
-                  title: 'Padam Rekod Pendapatan?',
-                  message: `Rekod pendapatan "${sourceName.trim() || 'ini'}" akan dipadam. Adakah anda pasti?`,
+                  title: pick('Delete Income Record?', 'Padam Rekod Pendapatan?'),
+                  message: pick(
+                    `Income record "${sourceName.trim() || 'this'}" will be deleted. Are you sure?`,
+                    `Rekod pendapatan "${sourceName.trim() || 'ini'}" akan dipadam. Anda pasti?`
+                  ),
                   onConfirm: () => {
                     deleteIncome(editingIncId);
                     setEditingIncId(null);
@@ -2781,26 +2926,29 @@ export function SubscriptionsScreen() {
                 })
             : undefined
         }
-        deleteLabel="Padam Pendapatan"
+        deleteLabel={pick('Delete Income', 'Padam Pendapatan')}
         hasUnsavedChanges={hasUnsavedIncChanges}
       >
-              {/* 1. Sumber Pendapatan */}
+              {/* 1. Income Source */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Sumber Pendapatan
+                {pick('Income Source', 'Sumber Pendapatan')}
               </Text>
               <TextInput
                 placeholderTextColor={colors.placeholder}
                 value={sourceName}
                 onChangeText={setSourceName}
-                placeholder="Cth: Gaji Bulanan, Projek Web, Dividen ASB"
+                placeholder={pick(
+                  'e.g., Monthly Salary, Web Project, Dividends',
+                  'cth., Gaji Bulanan, Projek Web, Dividen'
+                )}
                 className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
               />
 
-              {/* 2. Jumlah & Tarikh (dd/mm/yyyy) */}
-              <View className="flex-row gap-3 mb-3">
+              {/* 2. Amount & Date (dd/mm/yyyy) */}
+              <View className="flex-row items-end gap-3 mb-3">
                 <View className="flex-1">
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                    Jumlah (RM)
+                    {pick('Amount (RM)', 'Jumlah (RM)')}
                   </Text>
                   <TextInput
                     placeholderTextColor={colors.placeholder}
@@ -2814,16 +2962,16 @@ export function SubscriptionsScreen() {
 
                 <View className="flex-1">
                   <DatePickerField
-                    label="Tarikh"
+                    label={pick('Date', 'Tarikh')}
                     value={incomeDate}
                     onChange={setIncomeDate}
                   />
                 </View>
               </View>
 
-              {/* 3. Kategori */}
+              {/* 3. Category */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Kategori
+                {pick('Category', 'Kategori')}
               </Text>
               <View className="flex-row gap-1.5 mb-3 flex-wrap">
                 {INCOME_CATEGORIES.map((cat) => {
@@ -2852,31 +3000,37 @@ export function SubscriptionsScreen() {
                 })}
               </View>
 
-              {incCategory === 'Lain-lain' ? (
+              {incCategory === 'Other' ? (
                 <TextInput
                   placeholderTextColor={colors.placeholder}
                   value={customIncCategory}
                   onChangeText={setCustomIncCategory}
-                  placeholder="Nama kategori tersuai (pilihan)..."
+                  placeholder={pick(
+                    'Custom category name (optional)...',
+                    'Nama kategori lain (pilihan)...'
+                  )}
                   className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2 text-[15px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
                 />
               ) : null}
 
-              {/* 4. Catatan (Pilihan) */}
+              {/* 4. Notes (Optional) */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Catatan (Pilihan)
+                {pick('Notes (Optional)', 'Nota (Pilihan)')}
               </Text>
               <TextInput
                 placeholderTextColor={colors.placeholder}
                 value={incNotes}
                 onChangeText={setIncNotes}
-                placeholder="Cth: Masuk akaun Maybank / klien ABC"
+                placeholder={pick(
+                  'e.g., Deposited to Maybank / Client ABC',
+                  'cth., Masuk ke Maybank / Klien ABC'
+                )}
                 className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
               />
 
-              {/* 5. Slip / Bukti Resit (Pilihan) */}
+              {/* 5. Slip / Proof of Receipt (Optional) */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Slip / Bukti Terimaan (Pilihan)
+                {pick('Slip / Proof of Receipt (Optional)', 'Slip / Bukti Penerimaan (Pilihan)')}
               </Text>
 
               {incReceiptUri ? (
@@ -2885,28 +3039,26 @@ export function SubscriptionsScreen() {
                     onPress={() =>
                       setPreviewReceipt({
                         uri: incReceiptUri,
-                        title: sourceName || 'Pratonton Slip',
+                        title: sourceName || pick('Slip Preview', 'Pratonton Slip'),
                         date: formatDisplayDate(incomeDate),
                       })
                     }
                     className="flex-row items-center gap-3 flex-1 min-w-0"
                   >
-                    <Image
-                      source={{ uri: incReceiptUri }}
-                      className="w-12 h-12 rounded-lg bg-zinc-200 dark:bg-[#1C1C1F]"
-                      resizeMode="cover"
-                    />
+                    {renderAttachmentThumbnail(incReceiptUri, incReceiptName)}
                     <View className="flex-1 min-w-0">
                       <Text
                         numberOfLines={1}
                         className="text-[14px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                       >
-                        {incReceiptName || 'Slip dilampirkan'}
+                        {incReceiptName || pick('Slip attached', 'Slip dilampirkan')}
                       </Text>
                       <View className="flex-row items-center gap-1 mt-1">
                         <Eye size={12} color={colors.icon} />
                         <Text className="text-[13px] text-zinc-500 dark:text-zinc-400">
-                          Tekan untuk lihat penuh
+                          {isPdfAttachment(incReceiptUri, incReceiptName)
+                            ? pick('Tap to view PDF', 'Tekan untuk lihat PDF')
+                            : pick('Tap to view full image', 'Tekan untuk lihat gambar penuh')}
                         </Text>
                       </View>
                     </View>
@@ -2918,7 +3070,7 @@ export function SubscriptionsScreen() {
                       className="px-2.5 py-1.5 rounded-lg bg-zinc-200/70 dark:bg-[#1C1C1F]"
                     >
                       <Text className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-                        Tukar
+                        {pick('Change', 'Tukar')}
                       </Text>
                     </Pressable>
                     <Pressable
@@ -2939,21 +3091,27 @@ export function SubscriptionsScreen() {
                 >
                   <Upload size={15} color={colors.iconStrong} />
                   <Text className="text-[14px] font-medium text-zinc-600 dark:text-zinc-300">
-                    Muat Naik Slip / Gambar Bukti
+                    {pick('Upload Image / PDF (Max 3 MB)', 'Muat Naik Gambar / PDF (Maks 3 MB)')}
                   </Text>
                 </Pressable>
               )}
       </FormModal>
 
-      {/* ================= MODAL 1: BUTIRAN / TAMBAH / KEMAS KINI KOMITMEN ================= */}
+      {/* ================= MODAL 1: COMMITMENT DETAILS / ADD / EDIT ================= */}
       <FormModal
         visible={subModalVisible}
         title={
           editingSubId
             ? subViewMode === 'view'
-              ? 'Komitmen'
-              : 'Kemas Kini Komitmen'
-            : 'Komitmen Baru'
+              ? subIsLoan
+                ? pick('Loan', 'Pinjaman')
+                : pick('Commitment', 'Komitmen')
+              : subIsLoan
+              ? pick('Edit Loan', 'Edit Pinjaman')
+              : pick('Edit Commitment', 'Edit Komitmen')
+            : subIsLoan
+            ? pick('New Loan', 'Pinjaman Baharu')
+            : pick('New Commitment', 'Komitmen Baharu')
         }
         onClose={() => setSubModalVisible(false)}
         onSave={
@@ -2971,13 +3129,23 @@ export function SubscriptionsScreen() {
             ? () => setSubViewMode('edit')
             : undefined
         }
-        editLabel="Kemas Kini"
+        editLabel={pick('Edit', 'Edit')}
         onDelete={
-          editingSubId
+          editingSubId && subViewMode === 'edit'
             ? () =>
                 setPendingDelete({
-                  title: 'Padam Komitmen?',
-                  message: `Rekod komitmen "${serviceName.trim() || 'ini'}" akan dipadam. Adakah anda pasti?`,
+                  title: subIsLoan
+                    ? pick('Delete Loan?', 'Padam Pinjaman?')
+                    : pick('Delete Commitment?', 'Padam Komitmen?'),
+                  message: subIsLoan
+                    ? pick(
+                        `Loan "${serviceName.trim() || 'this'}" will be deleted. Are you sure?`,
+                        `Pinjaman "${serviceName.trim() || 'ini'}" akan dipadam. Anda pasti?`
+                      )
+                    : pick(
+                        `Commitment "${serviceName.trim() || 'this'}" will be deleted. Are you sure?`,
+                        `Komitmen "${serviceName.trim() || 'ini'}" akan dipadam. Anda pasti?`
+                      ),
                   onConfirm: () => {
                     deleteSubscription(editingSubId);
                     setEditingSubId(null);
@@ -2986,11 +3154,15 @@ export function SubscriptionsScreen() {
                 })
             : undefined
         }
-        deleteLabel="Padam Komitmen"
+        deleteLabel={
+          subIsLoan
+            ? pick('Delete Loan', 'Padam Pinjaman')
+            : pick('Delete Commitment', 'Padam Komitmen')
+        }
         hasUnsavedChanges={hasUnsavedSubChanges}
       >
         {editingSubId && subViewMode === 'view' ? (
-          /* ================= MOD PAPARAN & BAYARAN KOMITMEN (READ-ONLY) ================= */
+          /* ================= COMMITMENT VIEW & PAYMENT MODE (READ-ONLY) ================= */
           <View>
             {/* 1–4. Disabled Form Fields (standard border, non-interactive) */}
             <View
@@ -3001,41 +3173,43 @@ export function SubscriptionsScreen() {
                   : undefined
               }
             >
-              {/* 1. Atas sekali: Tarikh Mula & Tarikh Tamat */}
+              {/* 1. Start Date & End Date */}
               <View className="flex-row gap-3 mb-3.5 opacity-60">
                 <View className="flex-1">
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                    Tarikh Mula
+                    {pick('Start Date', 'Tarikh Mula')}
                   </Text>
                   <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5">
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
                       className="text-[15px] text-zinc-500 dark:text-zinc-400"
                     >
-                      {subStartDate ? formatDisplayDate(subStartDate) : 'Sentiasa ada'}
+                      {subStartDate ? formatDisplayDate(subStartDate) : pick('Ongoing', 'Berterusan')}
                     </Text>
                   </View>
                 </View>
 
                 <View className="flex-1">
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                    Tarikh Tamat
+                    {pick('End Date', 'Tarikh Tamat')}
                   </Text>
                   <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5">
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
                       className="text-[15px] text-zinc-500 dark:text-zinc-400"
                     >
-                      {subEndDate ? formatDisplayDate(subEndDate) : 'Tiada tamat'}
+                      {subEndDate ? formatDisplayDate(subEndDate) : pick('No end date', 'Tiada tarikh tamat')}
                     </Text>
                   </View>
                 </View>
               </View>
 
-              {/* 2. Nama Komitmen */}
+              {/* 2. Commitment / Loan Name */}
               <View className="mb-3 opacity-60">
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                  Nama Komitmen
+                  {subIsLoan
+                    ? pick('Loan Name', 'Nama Pinjaman')
+                    : pick('Commitment Name', 'Nama Komitmen')}
                 </Text>
                 <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5">
                   <Text className="text-[15.5px] text-zinc-500 dark:text-zinc-400">
@@ -3044,10 +3218,10 @@ export function SubscriptionsScreen() {
                 </View>
               </View>
 
-              {/* 3. Harga (RM) */}
+              {/* 3. Amount (RM) */}
               <View className="mb-3 opacity-60">
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                  Harga (RM)
+                  {pick('Amount (RM)', 'Jumlah (RM)')}
                 </Text>
                 <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5">
                   <Text
@@ -3059,23 +3233,25 @@ export function SubscriptionsScreen() {
                 </View>
               </View>
 
-              {/* 4. Kitaran Bil (show yang dipilih sahaja) */}
+              {/* 4. Billing Cycle */}
               <View className="mb-5 opacity-60">
                 <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                  Kitaran Bil
+                  {pick('Billing Cycle', 'Kitaran Bil')}
                 </Text>
                 <View className="flex-row">
                   <View className="px-3.5 py-1.5 rounded-lg bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428]">
                     <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                      {CYCLE_OPTIONS.find((o) => o.value === billingCycle)?.label ??
-                        billingCycle}
+                      {(() => {
+                        const opt = CYCLE_OPTIONS.find((o) => o.value === billingCycle);
+                        return opt ? pick(opt.label, opt.labelMs) : billingCycle;
+                      })()}
                     </Text>
                   </View>
                 </View>
               </View>
             </View>
 
-            {/* 5. Checkbox Dibayar */}
+            {/* 5. Paid Checkbox */}
             <Pressable
               onPress={() => setSubCyclePaid((prev) => !prev)}
               className={`rounded-xl px-4 py-3.5 mb-4 border flex-row items-center justify-between ${
@@ -3107,17 +3283,19 @@ export function SubscriptionsScreen() {
                   ) : null}
                 </View>
                 <Text className="text-[15.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                  Dibayar
+                  {pick('Paid', 'Dibayar')}
                 </Text>
               </View>
               <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
-                {subCyclePaid ? 'Sudah dibayar' : 'Belum dibayar'}
+                {subCyclePaid
+                  ? pick('Paid for this cycle', 'Dibayar untuk kitaran ini')
+                  : pick('Not paid yet', 'Belum dibayar')}
               </Text>
             </Pressable>
 
-            {/* 6. Upload Resit */}
+            {/* 6. Upload Receipt */}
             <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-              Resit Pembayaran (Pilihan)
+              {pick('Payment Receipt (Optional)', 'Resit Pembayaran (Pilihan)')}
             </Text>
             {subReceiptUri ? (
               <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl p-2.5 mb-5 flex-row items-center gap-3">
@@ -3125,16 +3303,12 @@ export function SubscriptionsScreen() {
                   onPress={() =>
                     setPreviewReceipt({
                       uri: subReceiptUri,
-                      title: serviceName.trim() || 'Resit Komitmen',
+                      title: serviceName.trim() || pick('Commitment Receipt', 'Resit Komitmen'),
                       date: formatDisplayDate(getLocalDateString()),
                     })
                   }
                 >
-                  <Image
-                    source={{ uri: subReceiptUri }}
-                    className="w-12 h-12 rounded-lg bg-zinc-200 dark:bg-[#1C1C1F]"
-                    resizeMode="cover"
-                  />
+                  {renderAttachmentThumbnail(subReceiptUri, subReceiptName)}
                 </Pressable>
 
                 <View className="flex-1 min-w-0">
@@ -3142,13 +3316,13 @@ export function SubscriptionsScreen() {
                     numberOfLines={1}
                     className="text-[14px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                   >
-                    {subReceiptName ?? 'Resit dilampirkan'}
+                    {subReceiptName ?? pick('Receipt attached', 'Resit dilampirkan')}
                   </Text>
                   <Pressable
                     onPress={() =>
                       setPreviewReceipt({
                         uri: subReceiptUri,
-                        title: serviceName.trim() || 'Resit Komitmen',
+                        title: serviceName.trim() || pick('Commitment Receipt', 'Resit Komitmen'),
                         date: formatDisplayDate(getLocalDateString()),
                       })
                     }
@@ -3156,7 +3330,7 @@ export function SubscriptionsScreen() {
                   >
                     <Eye size={12} color={colors.icon} />
                     <Text className="text-[13px] text-zinc-500 dark:text-zinc-400">
-                      Lihat resit
+                      {pick('View receipt', 'Lihat resit')}
                     </Text>
                   </Pressable>
                 </View>
@@ -3166,7 +3340,7 @@ export function SubscriptionsScreen() {
                   className="px-2.5 py-1.5 rounded-lg bg-zinc-200/70 dark:bg-[#1C1C1F]"
                 >
                   <Text className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-                    Tukar
+                    {pick('Change', 'Tukar')}
                   </Text>
                 </Pressable>
 
@@ -3188,26 +3362,67 @@ export function SubscriptionsScreen() {
               >
                 <Upload size={15} color={colors.iconStrong} />
                 <Text className="text-[14px] font-medium text-zinc-600 dark:text-zinc-300">
-                  Muat Naik Resit
+                  {pick('Upload Receipt (Image / PDF, Max 3 MB)', 'Muat Naik Resit (Gambar / PDF, Maks 3 MB)')}
                 </Text>
               </Pressable>
             )}
           </View>
         ) : (
           <>
+              {/* Billing Cycle Segmented Tabs at Top */}
+              <View className="flex-row p-1 rounded-xl bg-zinc-200/75 dark:bg-[#101012] border border-zinc-200/90 dark:border-[#242428] mb-3.5">
+                {CYCLE_OPTIONS.map((opt) => {
+                  const active = billingCycle === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      onPress={() => setBillingCycle(opt.value)}
+                      className={`flex-1 py-2 px-1.5 rounded-lg items-center justify-center ${
+                        active
+                          ? 'bg-white dark:bg-[#222227] border border-zinc-200/80 dark:border-[#2E2E36]'
+                          : ''
+                      }`}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        className={`text-[13px] font-semibold ${
+                          active
+                            ? 'text-zinc-900 dark:text-[#F4F4F5]'
+                            : 'text-zinc-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        {pick(opt.label, opt.labelMs)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Nama Komitmen
+                {subIsLoan
+                  ? pick('Loan Name', 'Nama Pinjaman')
+                  : pick('Commitment Name', 'Nama Komitmen')}
               </Text>
               <TextInput
                 placeholderTextColor={colors.placeholder}
                 value={serviceName}
                 onChangeText={setServiceName}
-                placeholder="Cth: Sewa Rumah, Unifi, Insurans, Netflix"
+                placeholder={
+                  subIsLoan
+                    ? pick(
+                        'e.g., Car Loan, Housing Loan, Personal Loan, PTPTN',
+                        'cth., Pinjaman Kereta, Pinjaman Rumah, Pinjaman Peribadi, PTPTN'
+                      )
+                    : pick(
+                        'e.g., House Rent, Wi-Fi, Insurance, Netflix',
+                        'cth., Sewa Rumah, Wi-Fi, Insurans, Netflix'
+                      )
+                }
                 className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
               />
 
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Harga (RM)
+                {pick('Amount (RM)', 'Jumlah (RM)')}
               </Text>
               <TextInput
                 placeholderTextColor={colors.placeholder}
@@ -3215,91 +3430,64 @@ export function SubscriptionsScreen() {
                 onChangeText={setAmountText}
                 keyboardType="decimal-pad"
                 placeholder="55.00"
-                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
+                className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15px] text-zinc-900 dark:text-[#F4F4F5] mb-3.5"
               />
 
-              <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Kitaran Bil
-              </Text>
-              <View className="flex-row gap-1.5 mb-3.5 flex-wrap">
-                {CYCLE_OPTIONS.map((opt) => {
-                  const active = billingCycle === opt.value;
-                  return (
-                    <Pressable
-                      key={opt.value}
-                      onPress={() => setBillingCycle(opt.value)}
-                      className={`px-3 py-1.5 rounded-lg border ${
-                        active
-                          ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
-                          : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200 dark:border-[#242428]'
-                      }`}
-                    >
-                      <Text
-                        className={`text-[14px] font-medium ${
-                          active
-                            ? 'text-white dark:text-[#0A0A0B]'
-                            : 'text-zinc-600 dark:text-zinc-300'
-                        }`}
-                      >
-                        {opt.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {/* Tempoh Bil Pilihan: berbeza mengikut Komitmen Baru vs Sunting (Ke Hadapan / Semua) */}
+              {/* Optional Billing Period: differs between New Commitment vs Edit (Forward / All) */}
               {!editingSubId || subEditMode === 'all' ? (
                 <View className="mb-3.5">
-                  <View className="flex-row gap-3">
-                    <View className="flex-1">
+                  <View className="flex-row items-end gap-3">
+                    <View className="flex-1 min-w-0">
                       <DatePickerField
-                        label="Tarikh Mula Bil (Pilihan)"
-                        placeholder="Sentiasa ada"
+                        label={pick('Start Date (Optional)', 'Tarikh Mula (Pilihan)')}
+                        placeholder={pick('Ongoing', 'Berterusan')}
                         value={subStartDate}
                         onChange={setSubStartDate}
                         onClear={() => setSubStartDate(null)}
-                        clearLabel="Kosongkan"
+                        clearLabel={pick('Clear', 'Kosongkan')}
                       />
                     </View>
-                    <View className="flex-1">
+                    <View className="flex-1 min-w-0">
                       <DatePickerField
-                        label="Tarikh Tamat (Pilihan)"
-                        placeholder="Tiada tamat"
+                        label={pick('End Date (Optional)', 'Tarikh Tamat (Pilihan)')}
+                        placeholder={pick('No end date', 'Tiada tarikh tamat')}
                         value={subEndDate}
                         onChange={setSubEndDate}
                         onClear={() => setSubEndDate(null)}
-                        clearLabel="Kosongkan"
+                        clearLabel={pick('Clear', 'Kosongkan')}
                       />
                     </View>
                   </View>
                   <Text className="text-[13px] text-zinc-400 dark:text-zinc-500 mt-1.5">
-                    Kosongkan jika berterusan.
+                    {pick('Leave empty if ongoing.', 'Biarkan kosong jika berterusan.')}
                   </Text>
                 </View>
               ) : (
                 <View className="mb-3.5">
-                  <View className="flex-row gap-3">
-                    <View className="flex-1">
+                  <View className="flex-row items-end gap-3">
+                    <View className="flex-1 min-w-0">
                       <DatePickerField
-                        label="Kuat Kuasa Mulai"
+                        label={pick('Effective From', 'Berkuat Kuasa Dari')}
                         value={subEffectiveDate}
                         onChange={setSubEffectiveDate}
                       />
                     </View>
-                    <View className="flex-1">
+                    <View className="flex-1 min-w-0">
                       <DatePickerField
-                        label="Tarikh Tamat (Pilihan)"
-                        placeholder="Tiada tamat"
+                        label={pick('End Date (Optional)', 'Tarikh Tamat (Pilihan)')}
+                        placeholder={pick('No end date', 'Tiada tarikh tamat')}
                         value={subEndDate}
                         onChange={setSubEndDate}
                         onClear={() => setSubEndDate(null)}
-                        clearLabel="Kosongkan"
+                        clearLabel={pick('Clear', 'Kosongkan')}
                       />
                     </View>
                   </View>
                   <Text className="text-[13px] text-zinc-400 dark:text-zinc-500 mt-1.5">
-                    Rekod bil sebelum {formatDisplayDate(subEffectiveDate)} kekal seperti asal.
+                    {pick(
+                      `Billing records before ${formatDisplayDate(subEffectiveDate)} will remain unchanged.`,
+                      `Rekod bil sebelum ${formatDisplayDate(subEffectiveDate)} tidak akan berubah.`
+                    )}
                   </Text>
                 </View>
               )}
@@ -3307,7 +3495,9 @@ export function SubscriptionsScreen() {
               {editingSubId ? (
                 <View className="mb-3.5">
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                    Status Komitmen
+                    {subIsLoan
+                      ? pick('Loan Status', 'Status Pinjaman')
+                      : pick('Commitment Status', 'Status Komitmen')}
                   </Text>
                   <View className="flex-row gap-1.5">
                     {STATUS_OPTIONS.map((opt) => {
@@ -3329,7 +3519,7 @@ export function SubscriptionsScreen() {
                                 : 'text-zinc-600 dark:text-zinc-300'
                             }`}
                           >
-                            {opt.label}
+                            {pick(opt.label, opt.labelMs)}
                           </Text>
                         </Pressable>
                       );
@@ -3339,21 +3529,24 @@ export function SubscriptionsScreen() {
               ) : null}
 
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Kaedah Pembayaran (Pilihan)
+                {pick('Payment Method (Optional)', 'Kaedah Pembayaran (Pilihan)')}
               </Text>
               <TextInput
                 placeholderTextColor={colors.placeholder}
                 value={paymentMethod}
                 onChangeText={setPaymentMethod}
-                placeholder="Cth: Maybank Debit / ShopeePay"
+                placeholder={pick(
+                  'e.g., Maybank Debit / Credit Card',
+                  'cth., Kad Debit / Kredit Maybank'
+                )}
                 className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-4"
               />
 
-              {/* Pilihan Mod Kemaskini apabila menyunting Komitmen */}
+              {/* Update Scope Options when editing a Commitment */}
               {editingSubId ? (
                 <View className="mb-5">
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-2">
-                    Pilihan Kemaskini Bil
+                    {pick('Update Scope', 'Skop Kemas Kini')}
                   </Text>
                   <View className="gap-2">
                     <Pressable
@@ -3377,10 +3570,13 @@ export function SubscriptionsScreen() {
                       </View>
                       <View className="flex-1">
                         <Text className="text-[14.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                          Kemaskini ke hadapan sahaja
+                          {pick('Update forward only', 'Kemas kini ke hadapan sahaja')}
                         </Text>
                         <Text className="text-[13px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-4">
-                          Bil lama kekal, tukar bil baru sahaja.
+                          {pick(
+                            'Keep past bills unchanged and apply to future bills only.',
+                            'Kekalkan bil lama dan guna pakai pada bil akan datang sahaja.'
+                          )}
                         </Text>
                       </View>
                     </Pressable>
@@ -3406,10 +3602,13 @@ export function SubscriptionsScreen() {
                       </View>
                       <View className="flex-1">
                         <Text className="text-[14.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                          Edit semua sekali terus
+                          {pick('Edit all records', 'Edit semua rekod')}
                         </Text>
                         <Text className="text-[13px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-4">
-                          Tukar semua termasuk bil lama.
+                          {pick(
+                            'Update all records including past bills.',
+                            'Kemas kini semua rekod termasuk bil lama.'
+                          )}
                         </Text>
                       </View>
                     </Pressable>
@@ -3421,7 +3620,7 @@ export function SubscriptionsScreen() {
         )}
       </FormModal>
 
-      {/* ================= MODAL PENGESAHAN: EDIT SEMUA SEKALI ================= */}
+      {/* ================= CONFIRM MODAL: EDIT ALL ================= */}
       <Modal
         visible={confirmEditAllVisible}
         transparent
@@ -3441,14 +3640,14 @@ export function SubscriptionsScreen() {
             </View>
 
             <Text className="text-[17px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-              Sahkan Edit Semua Sekali?
+              {pick('Confirm Edit All?', 'Sahkan Edit Semua?')}
             </Text>
             <Text className="text-[14px] text-zinc-500 dark:text-zinc-400 mt-1.5 leading-5">
-              Ubah semua rekod{' '}
+              {pick('Update all records for ', 'Kemas kini semua rekod untuk ')}
               <Text className="font-semibold text-zinc-800 dark:text-zinc-200">
-                {serviceName.trim() || 'ini'}
-              </Text>{' '}
-              termasuk bil lama?
+                {serviceName.trim() || pick('this commitment', 'komitmen ini')}
+              </Text>
+              {pick(' including past bills?', ' termasuk bil lama?')}
             </Text>
 
             <View className="flex-row gap-2.5 mt-5">
@@ -3457,7 +3656,7 @@ export function SubscriptionsScreen() {
                 className="flex-1 py-2.5 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200 dark:border-[#2A2A30] items-center"
               >
                 <Text className="text-[14px] font-semibold text-zinc-700 dark:text-zinc-300">
-                  Batal
+                  {pick('Cancel', 'Batal')}
                 </Text>
               </Pressable>
 
@@ -3466,7 +3665,7 @@ export function SubscriptionsScreen() {
                 className="flex-1 py-2.5 rounded-lg bg-amber-500 items-center"
               >
                 <Text className="text-[14px] font-semibold text-[#0A0A0B]">
-                  Ya, Edit Semua
+                  {pick('Yes, Edit All', 'Ya, Edit Semua')}
                 </Text>
               </Pressable>
             </View>
@@ -3474,18 +3673,25 @@ export function SubscriptionsScreen() {
         </Pressable>
       </Modal>
 
-      {/* ================= MODAL 2: TAMBAH / KEMAS KINI PERBELANJAAN ================= */}
+      {/* ================= MODAL 2: ADD / EDIT EXPENSE ================= */}
       <FormModal
         visible={expModalVisible}
-        title={editingExpId ? 'Kemas Kini Perbelanjaan' : 'Rekod Perbelanjaan Baru'}
+        title={
+          editingExpId
+            ? pick('Edit Expense', 'Edit Perbelanjaan')
+            : pick('New Expense', 'Perbelanjaan Baharu')
+        }
         onClose={() => setExpModalVisible(false)}
         onSave={handleSaveExp}
         onDelete={
           editingExpId
             ? () =>
                 setPendingDelete({
-                  title: 'Padam Perbelanjaan?',
-                  message: `Rekod perbelanjaan "${itemName.trim() || 'ini'}" akan dipadam. Adakah anda pasti?`,
+                  title: pick('Delete Expense?', 'Padam Perbelanjaan?'),
+                  message: pick(
+                    `Expense "${itemName.trim() || 'this'}" will be deleted. Are you sure?`,
+                    `Perbelanjaan "${itemName.trim() || 'ini'}" akan dipadam. Anda pasti?`
+                  ),
                   onConfirm: () => {
                     deleteExpense(editingExpId);
                     setEditingExpId(null);
@@ -3494,33 +3700,36 @@ export function SubscriptionsScreen() {
                 })
             : undefined
         }
-        deleteLabel="Padam Perbelanjaan"
+        deleteLabel={pick('Delete Expense', 'Padam Perbelanjaan')}
         hasUnsavedChanges={hasUnsavedExpChanges}
       >
-              {/* 1. Tarikh (atas sekali) */}
+              {/* 1. Date */}
               <View className="mb-3">
                 <DatePickerField
-                  label="Tarikh"
+                  label={pick('Date', 'Tarikh')}
                   value={expenseDate}
                   onChange={setExpenseDate}
                 />
               </View>
 
-              {/* 2. Item Apa */}
+              {/* 2. Expense Item */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Item Perbelanjaan
+                {pick('Expense Item', 'Item Perbelanjaan')}
               </Text>
               <TextInput
                 placeholderTextColor={colors.placeholder}
                 value={itemName}
                 onChangeText={setItemName}
-                placeholder="Cth: Makan Tengah Hari, Minyak RON95, Barang Dapur"
+                placeholder={pick(
+                  'e.g., Lunch, Petrol, Groceries',
+                  'cth., Makan Tengah Hari, Minyak, Barangan Runcit'
+                )}
                 className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
               />
 
-              {/* 3. Harga (RM) */}
+              {/* 3. Amount (RM) */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Harga (RM)
+                {pick('Amount (RM)', 'Jumlah (RM)')}
               </Text>
               <TextInput
                 placeholderTextColor={colors.placeholder}
@@ -3531,9 +3740,9 @@ export function SubscriptionsScreen() {
                 className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
               />
 
-              {/* 4. Kategori */}
+              {/* 4. Category */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Kategori
+                {pick('Category', 'Kategori')}
               </Text>
               <View className="flex-row gap-1.5 mb-3 flex-wrap">
                 {allExpenseCategories.map((cat) => {
@@ -3562,19 +3771,22 @@ export function SubscriptionsScreen() {
                 })}
               </View>
 
-              {expCategory === 'Lain-lain' ? (
+              {expCategory === 'Other' ? (
                 <TextInput
                   placeholderTextColor={colors.placeholder}
                   value={customCategory}
                   onChangeText={setCustomCategory}
-                  placeholder="Nama kategori tersuai (pilihan)..."
+                  placeholder={pick(
+                    'Custom category name (optional)...',
+                    'Nama kategori lain (pilihan)...'
+                  )}
                   className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2 text-[15px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
                 />
               ) : null}
 
-              {/* 5. Lampiran Resit */}
+              {/* 5. Receipt Attachment */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Resit (Gambar / Lampiran)
+                {pick('Receipt (Image / Attachment)', 'Resit (Gambar / Lampiran)')}
               </Text>
 
               {receiptUri ? (
@@ -3583,28 +3795,26 @@ export function SubscriptionsScreen() {
                     onPress={() =>
                       setPreviewReceipt({
                         uri: receiptUri,
-                        title: itemName || 'Pratonton Resit',
+                        title: itemName || pick('Receipt Preview', 'Pratonton Resit'),
                         date: formatDisplayDate(expenseDate),
                       })
                     }
                     className="flex-row items-center gap-3 flex-1 min-w-0"
                   >
-                    <Image
-                      source={{ uri: receiptUri }}
-                      className="w-12 h-12 rounded-lg bg-zinc-200 dark:bg-[#1C1C1F]"
-                      resizeMode="cover"
-                    />
+                    {renderAttachmentThumbnail(receiptUri, receiptName)}
                     <View className="flex-1 min-w-0">
                       <Text
                         numberOfLines={1}
                         className="text-[14px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                       >
-                        {receiptName || 'Resit dilampirkan'}
+                        {receiptName || pick('Receipt attached', 'Resit dilampirkan')}
                       </Text>
                       <View className="flex-row items-center gap-1 mt-1">
                         <Eye size={12} color={colors.icon} />
                         <Text className="text-[13px] text-zinc-500 dark:text-zinc-400">
-                          Tekan untuk lihat penuh
+                          {isPdfAttachment(receiptUri, receiptName)
+                            ? pick('Tap to view PDF', 'Tekan untuk lihat PDF')
+                            : pick('Tap to view full image', 'Tekan untuk lihat gambar penuh')}
                         </Text>
                       </View>
                     </View>
@@ -3616,7 +3826,7 @@ export function SubscriptionsScreen() {
                       className="px-2.5 py-1.5 rounded-lg bg-zinc-200/70 dark:bg-[#1C1C1F]"
                     >
                       <Text className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-                        Tukar
+                        {pick('Change', 'Tukar')}
                       </Text>
                     </Pressable>
                     <Pressable
@@ -3637,29 +3847,29 @@ export function SubscriptionsScreen() {
                 >
                   <Upload size={15} color={colors.iconStrong} />
                   <Text className="text-[14px] font-medium text-zinc-600 dark:text-zinc-300">
-                    Muat Naik Gambar Resit
+                    {pick('Upload Image / PDF (Max 3 MB)', 'Muat Naik Gambar / PDF (Maks 3 MB)')}
                   </Text>
                 </Pressable>
               )}
       </FormModal>
 
-      {/* ================= MODAL 3: TAMBAH / KEMAS KINI HUTANG ================= */}
+      {/* ================= MODAL 3: ADD / EDIT DEBT ================= */}
       <FormModal
         visible={debtModalVisible}
         title={
           selectedHistoryEntry
-            ? 'Butiran Kemaskini'
+            ? pick('Update Details', 'Butiran Kemas Kini')
             : editingDebtId
             ? debtViewMode === 'view'
               ? debtType === 'given'
-                ? 'Memberi Hutang'
-                : 'Berhutang'
+                ? pick('Lent', 'Memberi Hutang')
+                : pick('Owed', 'Berhutang')
               : debtType === 'given'
-              ? 'Kemas Kini Memberi Hutang'
-              : 'Kemas Kini Berhutang'
+              ? pick('Edit Lent Record', 'Edit Rekod Memberi Hutang')
+              : pick('Edit Owed Record', 'Edit Rekod Berhutang')
             : debtType === 'given'
-            ? 'Rekod Memberi Hutang'
-            : 'Rekod Berhutang'
+            ? pick('New Lent Record', 'Rekod Memberi Hutang Baharu')
+            : pick('New Owed Record', 'Rekod Berhutang Baharu')
         }
         onClose={() => {
           setSelectedHistoryId(null);
@@ -3670,8 +3880,6 @@ export function SubscriptionsScreen() {
             ? isLatestHistoryEntry
               ? () => handleSaveLatestHistoryEntry(selectedHistoryEntry)
               : undefined
-            : editingDebtId && debtViewMode === 'view'
-            ? undefined
             : handleSaveDebt
         }
         onBack={
@@ -3686,29 +3894,41 @@ export function SubscriptionsScreen() {
             ? () => setDebtViewMode('edit')
             : undefined
         }
-        editLabel="Kemas Kini"
+        editLabel={pick('Edit', 'Edit')}
         onDelete={
           selectedHistoryEntry
             ? isLatestHistoryEntry
               ? () =>
                   setPendingDelete({
-                    title: 'Padam Sejarah Kemaskini?',
-                    message: `Rekod sejarah "${formatCurrency(
-                      selectedHistoryEntry.previousValue,
-                      editingDebt?.currency ?? 'MYR'
-                    )} → ${formatCurrency(
-                      selectedHistoryEntry.newValue,
-                      editingDebt?.currency ?? 'MYR'
-                    )}" akan dipadam. Adakah anda pasti?`,
+                    title: pick('Delete Update History?', 'Padam Sejarah Kemas Kini?'),
+                    message: pick(
+                      `History record "${formatCurrency(
+                        selectedHistoryEntry.previousValue,
+                        editingDebt?.currency ?? 'MYR'
+                      )} → ${formatCurrency(
+                        selectedHistoryEntry.newValue,
+                        editingDebt?.currency ?? 'MYR'
+                      )}" will be deleted. Are you sure?`,
+                      `Rekod sejarah "${formatCurrency(
+                        selectedHistoryEntry.previousValue,
+                        editingDebt?.currency ?? 'MYR'
+                      )} → ${formatCurrency(
+                        selectedHistoryEntry.newValue,
+                        editingDebt?.currency ?? 'MYR'
+                      )}" akan dipadam. Anda pasti?`
+                    ),
                     onConfirm: () =>
                       handleDeleteLatestHistoryEntry(selectedHistoryEntry),
                   })
               : undefined
-            : editingDebtId
+            : editingDebtId && debtViewMode === 'edit'
             ? () =>
                 setPendingDelete({
-                  title: 'Padam Rekod Hutang?',
-                  message: `Rekod hutang "${personName.trim() || 'ini'}" akan dipadam. Adakah anda pasti?`,
+                  title: pick('Delete Debt Record?', 'Padam Rekod Hutang?'),
+                  message: pick(
+                    `Debt record for "${personName.trim() || 'this'}" will be deleted. Are you sure?`,
+                    `Rekod hutang untuk "${personName.trim() || 'ini'}" akan dipadam. Anda pasti?`
+                  ),
                   onConfirm: () => {
                     deleteDebt(editingDebtId);
                     setSelectedHistoryId(null);
@@ -3718,11 +3938,15 @@ export function SubscriptionsScreen() {
                 })
             : undefined
         }
-        deleteLabel={selectedHistoryEntry ? 'Padam Sejarah' : 'Padam Hutang'}
+        deleteLabel={
+          selectedHistoryEntry
+            ? pick('Delete History', 'Padam Sejarah')
+            : pick('Delete Debt', 'Padam Hutang')
+        }
         hasUnsavedChanges={hasUnsavedDebtChanges}
       >
               {selectedHistoryEntry && editingDebt ? (
-                /* ================= BUTIRAN KEMASKINI (LATEST BOLEH EDIT, LAMA READ-ONLY) ================= */
+                /* ================= UPDATE DETAILS (LATEST EDITABLE, OLDER READ-ONLY) ================= */
                 (() => {
                   const previewNewVal = isLatestHistoryEntry
                     ? (() => {
@@ -3737,12 +3961,12 @@ export function SubscriptionsScreen() {
 
                   return (
                     <View className="gap-3.5">
-                      {/* Perubahan Jumlah */}
+                      {/* Amount Change */}
                       <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl p-4">
                         <Text className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400 mb-1">
                           {selectedHistoryEntry.field === 'amount'
-                            ? 'Jumlah Hutang'
-                            : 'Bayaran'}
+                            ? pick('Debt Amount', 'Jumlah Hutang')
+                            : pick('Payment', 'Pembayaran')}
                         </Text>
                         <Text
                           style={{ fontVariant: ['tabular-nums'] }}
@@ -3773,12 +3997,12 @@ export function SubscriptionsScreen() {
 
                       {isLatestHistoryEntry ? (
                         <>
-                          {/* Nilai Baharu (RM) — hanya boleh edit jika ini sejarah terkini */}
+                          {/* New Value (RM) — editable only for the latest history entry */}
                           <View>
                             <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                               {selectedHistoryEntry.field === 'amount'
-                                ? 'Jumlah Hutang Baharu (RM)'
-                                : 'Sudah Dibayar (RM)'}
+                                ? pick('New Debt Amount (RM)', 'Jumlah Hutang Baharu (RM)')
+                                : pick('Amount Paid (RM)', 'Jumlah Dibayar (RM)')}
                             </Text>
                             <TextInput
                               placeholderTextColor={colors.placeholder}
@@ -3790,24 +4014,27 @@ export function SubscriptionsScreen() {
                             />
                           </View>
 
-                          {/* Catatan */}
+                          {/* Notes */}
                           <View>
                             <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                              Catatan (Pilihan)
+                              {pick('Notes (Optional)', 'Nota (Pilihan)')}
                             </Text>
                             <TextInput
                               placeholderTextColor={colors.placeholder}
                               value={latestEditNote}
                               onChangeText={setLatestEditNote}
-                              placeholder="Tulis catatan kemaskini..."
+                              placeholder={pick(
+                                'Write update notes...',
+                                'Tulis nota kemas kini...'
+                              )}
                               className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15px] text-zinc-900 dark:text-[#F4F4F5]"
                             />
                           </View>
 
-                          {/* Bukti / Resit */}
+                          {/* Proof / Receipt */}
                           <View>
                             <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                              Bukti / Resit (Pilihan)
+                              {pick('Proof / Receipt (Optional)', 'Bukti / Resit (Pilihan)')}
                             </Text>
                             {latestEditReceiptUri ? (
                               <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl p-3 flex-row items-center justify-between gap-3">
@@ -3829,22 +4056,20 @@ export function SubscriptionsScreen() {
                                   }
                                   className="flex-row items-center gap-3 flex-1 min-w-0"
                                 >
-                                  <Image
-                                    source={{ uri: latestEditReceiptUri }}
-                                    className="w-12 h-12 rounded-lg bg-zinc-200 dark:bg-[#1C1C1F]"
-                                    resizeMode="cover"
-                                  />
+                                  {renderAttachmentThumbnail(latestEditReceiptUri, latestEditReceiptName)}
                                   <View className="flex-1 min-w-0">
                                     <Text
                                       numberOfLines={1}
                                       className="text-[14px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                                     >
-                                      {latestEditReceiptName || 'Bukti dilampirkan'}
+                                      {latestEditReceiptName || pick('Proof attached', 'Bukti dilampirkan')}
                                     </Text>
                                     <View className="flex-row items-center gap-1 mt-1">
                                       <Eye size={12} color={colors.icon} />
                                       <Text className="text-[13px] text-zinc-500 dark:text-zinc-400">
-                                        Tekan untuk lihat penuh
+                                        {isPdfAttachment(latestEditReceiptUri, latestEditReceiptName)
+                                          ? pick('Tap to view PDF', 'Tekan untuk lihat PDF')
+                                          : pick('Tap to view full image', 'Tekan untuk lihat gambar penuh')}
                                       </Text>
                                     </View>
                                   </View>
@@ -3856,7 +4081,7 @@ export function SubscriptionsScreen() {
                                     className="px-2.5 py-1.5 rounded-lg bg-zinc-200/70 dark:bg-[#1C1C1F]"
                                   >
                                     <Text className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-                                      Tukar
+                                      {pick('Change', 'Tukar')}
                                     </Text>
                                   </Pressable>
                                   <Pressable
@@ -3877,7 +4102,7 @@ export function SubscriptionsScreen() {
                               >
                                 <Upload size={15} color={colors.iconStrong} />
                                 <Text className="text-[14px] font-medium text-zinc-600 dark:text-zinc-300">
-                                  Muat Naik Gambar Resit / Bukti
+                                  {pick('Upload Image / PDF (Max 3 MB)', 'Muat Naik Gambar / PDF (Maks 3 MB)')}
                                 </Text>
                               </Pressable>
                             )}
@@ -3885,11 +4110,11 @@ export function SubscriptionsScreen() {
                         </>
                       ) : (
                         <>
-                          {/* Sejarah terdahulu — paparan sahaja (tidak boleh diubah) */}
+                          {/* Previous history — view only (not editable) */}
                           {selectedHistoryEntry.note ? (
                             <View>
                               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                                Catatan
+                                {pick('Notes', 'Nota')}
                               </Text>
                               <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl px-3.5 py-3">
                                 <Text className="text-[15px] text-zinc-900 dark:text-[#F4F4F5]">
@@ -3901,7 +4126,7 @@ export function SubscriptionsScreen() {
 
                           <View>
                             <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                              Bukti / Resit
+                              {pick('Proof / Receipt', 'Bukti / Resit')}
                             </Text>
                             {selectedHistoryEntry.receiptUri ? (
                               <Pressable
@@ -3934,14 +4159,14 @@ export function SubscriptionsScreen() {
                                 <View className="flex-row items-center gap-1.5 mt-2.5">
                                   <Eye size={13} color={colors.icon} />
                                   <Text className="text-[13px] text-zinc-500 dark:text-zinc-400">
-                                    Tekan untuk lihat penuh
+                                    {pick('Tap to view full image', 'Tekan untuk lihat gambar penuh')}
                                   </Text>
                                 </View>
                               </Pressable>
                             ) : (
                               <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-xl px-3.5 py-3">
                                 <Text className="text-[14px] text-zinc-400 dark:text-zinc-500">
-                                  Tiada resit dilampirkan
+                                  {pick('No receipt attached', 'Tiada resit dilampirkan')}
                                 </Text>
                               </View>
                             )}
@@ -3954,7 +4179,7 @@ export function SubscriptionsScreen() {
               ) : (
                 <>
               {editingDebtId && debtViewMode === 'view' ? (
-                /* Mod Lihat (Disabled UI — tidak boleh ditekan) */
+                /* View Mode (Disabled UI — non-interactive) */
                 <View
                   pointerEvents="none"
                   style={
@@ -3963,10 +4188,10 @@ export function SubscriptionsScreen() {
                       : undefined
                   }
                 >
-                  {/* 1. Tarikh */}
+                  {/* 1. Date */}
                   <View className="mb-3 opacity-60">
                     <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                      Tarikh
+                      {pick('Date', 'Tarikh')}
                     </Text>
                     <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5">
                       <Text
@@ -3978,12 +4203,12 @@ export function SubscriptionsScreen() {
                     </View>
                   </View>
 
-                  {/* 2. Nama Pemberi / Peminjam */}
+                  {/* 2. Lender / Borrower Name */}
                   <View className="mb-3 opacity-60">
                     <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                       {debtType === 'given'
-                        ? 'Nama Peminjam (Siapa Berhutang)'
-                        : 'Nama Pemberi'}
+                        ? pick('Borrower Name (Who Owes)', 'Nama Peminjam (Yang Berhutang)')
+                        : pick('Lender Name', 'Nama Pemberi Pinjaman')}
                     </Text>
                     <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5">
                       <Text className="text-[15.5px] text-zinc-500 dark:text-zinc-400">
@@ -3992,11 +4217,11 @@ export function SubscriptionsScreen() {
                     </View>
                   </View>
 
-                  {/* 3. Tujuan (tunjuk jika ada, hide jika kosong) */}
+                  {/* 3. Purpose (show if present, hide if empty) */}
                   {debtTitle.trim() ? (
                     <View className="mb-3 opacity-60">
                       <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                        Tujuan
+                        {pick('Purpose', 'Tujuan')}
                       </Text>
                       <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5">
                         <Text className="text-[15.5px] text-zinc-500 dark:text-zinc-400">
@@ -4006,10 +4231,10 @@ export function SubscriptionsScreen() {
                     </View>
                   ) : null}
 
-                  {/* 4. Jumlah Hutang (RM) */}
+                  {/* 4. Debt Amount (RM) */}
                   <View className="mb-3 opacity-60">
                     <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                      Jumlah Hutang (RM)
+                      {pick('Debt Amount (RM)', 'Jumlah Hutang (RM)')}
                     </Text>
                     <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5">
                       <Text
@@ -4021,11 +4246,11 @@ export function SubscriptionsScreen() {
                     </View>
                   </View>
 
-                  {/* 5. Jangka Bayar (tunjuk jika ada, hide jika kosong) */}
+                  {/* 5. Due Date (show if present, hide if empty) */}
                   {debtDueDate ? (
                     <View className="mb-3 opacity-60">
                       <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                        Jangka Bayar
+                        {pick('Due Date', 'Tarikh Tamat')}
                       </Text>
                       <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5">
                         <Text
@@ -4040,20 +4265,20 @@ export function SubscriptionsScreen() {
                 </View>
               ) : (
                 <>
-                  {/* 1. Tarikh */}
+                  {/* 1. Date */}
                   <View className="mb-3">
                     <DatePickerField
-                      label="Tarikh"
+                      label={pick('Date', 'Tarikh')}
                       value={debtDate}
                       onChange={setDebtDate}
                     />
                   </View>
 
-                  {/* 2. Nama Individu / Pihak */}
+                  {/* 2. Person / Party Name */}
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
                     {debtType === 'given'
-                      ? 'Nama Peminjam (Siapa Berhutang)'
-                      : 'Nama Pemberi'}
+                      ? pick('Borrower Name (Who Owes)', 'Nama Peminjam (Yang Berhutang)')
+                      : pick('Lender Name', 'Nama Pemberi Pinjaman')}
                   </Text>
                   <TextInput
                     placeholderTextColor={colors.placeholder}
@@ -4061,27 +4286,30 @@ export function SubscriptionsScreen() {
                     onChangeText={setPersonName}
                     placeholder={
                       debtType === 'given'
-                        ? 'Cth: Ahmad, Rakan Pejabat, Adik'
-                        : 'Cth: Kak Long, Kawan, Kedai'
+                        ? pick('e.g., Alex, Coworker, Sibling', 'cth., Ali, Rakan Sekerja, Adik')
+                        : pick('e.g., Sister, Friend, Shop', 'cth., Kakak, Kawan, Kedai')
                     }
                     className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
                   />
 
-                  {/* 3. Tujuan */}
+                  {/* 3. Purpose */}
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                    Tujuan (Pilihan)
+                    {pick('Purpose (Optional)', 'Tujuan (Pilihan)')}
                   </Text>
                   <TextInput
                     placeholderTextColor={colors.placeholder}
                     value={debtTitle}
                     onChangeText={setDebtTitle}
-                    placeholder="Cth: Pinjam kecemasan, Kongsi bil makan, Modal"
+                    placeholder={pick(
+                      'e.g., Emergency loan, Split dinner bill, Capital',
+                      'cth., Pinjaman kecemasan, Kongsi bil makan, Modal'
+                    )}
                     className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
                   />
 
-                  {/* 4. Jumlah Hutang (RM) */}
+                  {/* 4. Debt Amount (RM) */}
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                    Jumlah Hutang (RM)
+                    {pick('Debt Amount (RM)', 'Jumlah Hutang (RM)')}
                   </Text>
                   <TextInput
                     placeholderTextColor={colors.placeholder}
@@ -4098,9 +4326,9 @@ export function SubscriptionsScreen() {
                 <View className="h-[1px] bg-zinc-200 dark:bg-[#242428] mt-1 mb-4" />
               ) : null}
 
-              {/* 5. Sudah Dibayar (RM) */}
+              {/* 5. Amount Paid (RM) */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Sudah Dibayar (RM)
+                {pick('Amount Paid (RM)', 'Jumlah Dibayar (RM)')}
               </Text>
               <TextInput
                 placeholderTextColor={colors.placeholder}
@@ -4136,8 +4364,8 @@ export function SubscriptionsScreen() {
                       }`}
                     >
                       {autoSettled
-                        ? 'Status: Selesai (Dibayar penuh)'
-                        : 'Baki belum dibayar'}
+                        ? pick('Status: Settled (Paid in full)', 'Status: Selesai (Dibayar penuh)')
+                        : pick('Remaining unpaid', 'Baki belum dibayar')}
                     </Text>
                     <Text
                       style={{ fontVariant: ['tabular-nums'] }}
@@ -4153,35 +4381,38 @@ export function SubscriptionsScreen() {
                 );
               })()}
 
-              {/* 6. Tarikh Jangka Bayar (Pilihan) — hanya dalam mod tambah / kemas kini */}
+              {/* 6. Due Date (Optional) — add / edit mode only */}
               {!editingDebtId || debtViewMode === 'edit' ? (
                 <View className="mb-3">
                   <DatePickerField
-                    label="Jangka Bayar (Pilihan)"
-                    placeholder="Tiada tarikh"
+                    label={pick('Due Date (Optional)', 'Tarikh Tamat (Pilihan)')}
+                    placeholder={pick('No date', 'Tiada tarikh')}
                     value={debtDueDate}
                     onChange={setDebtDueDate}
                     onClear={() => setDebtDueDate(null)}
-                    clearLabel="Kosongkan"
+                    clearLabel={pick('Clear', 'Kosongkan')}
                   />
                 </View>
               ) : null}
 
-              {/* 5. Catatan (Pilihan) */}
+              {/* 5. Notes (Optional) */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Catatan (Pilihan)
+                {pick('Notes (Optional)', 'Nota (Pilihan)')}
               </Text>
               <TextInput
                 placeholderTextColor={colors.placeholder}
                 value={debtNotes}
                 onChangeText={setDebtNotes}
-                placeholder="Cth: Bayar ansuran hujung bulan / No. akaun"
+                placeholder={pick(
+                  'e.g., Installment at month end / Account no.',
+                  'cth., Ansuran hujung bulan / No. akaun'
+                )}
                 className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200 dark:border-[#242428] rounded-lg px-3 py-2.5 text-[15.5px] text-zinc-900 dark:text-[#F4F4F5] mb-3"
               />
 
-              {/* 6. Bukti / Resit (Pilihan) */}
+              {/* 6. Proof / Receipt (Optional) */}
               <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
-                Bukti / Resit (Pilihan)
+                {pick('Proof / Receipt (Optional)', 'Bukti / Resit (Pilihan)')}
               </Text>
 
               {debtReceiptUri ? (
@@ -4190,28 +4421,26 @@ export function SubscriptionsScreen() {
                     onPress={() =>
                       setPreviewReceipt({
                         uri: debtReceiptUri,
-                        title: personName || 'Pratonton Bukti',
+                        title: personName || pick('Proof Preview', 'Pratonton Bukti'),
                         date: formatDisplayDate(debtDate),
                       })
                     }
                     className="flex-row items-center gap-3 flex-1 min-w-0"
                   >
-                    <Image
-                      source={{ uri: debtReceiptUri }}
-                      className="w-12 h-12 rounded-lg bg-zinc-200 dark:bg-[#1C1C1F]"
-                      resizeMode="cover"
-                    />
+                    {renderAttachmentThumbnail(debtReceiptUri, debtReceiptName)}
                     <View className="flex-1 min-w-0">
                       <Text
                         numberOfLines={1}
                         className="text-[14px] font-medium text-zinc-900 dark:text-[#F4F4F5]"
                       >
-                        {debtReceiptName || 'Bukti dilampirkan'}
+                        {debtReceiptName || pick('Proof attached', 'Bukti dilampirkan')}
                       </Text>
                       <View className="flex-row items-center gap-1 mt-1">
                         <Eye size={12} color={colors.icon} />
                         <Text className="text-[13px] text-zinc-500 dark:text-zinc-400">
-                          Tekan untuk lihat penuh
+                          {isPdfAttachment(debtReceiptUri, debtReceiptName)
+                            ? pick('Tap to view PDF', 'Tekan untuk lihat PDF')
+                            : pick('Tap to view full image', 'Tekan untuk lihat gambar penuh')}
                         </Text>
                       </View>
                     </View>
@@ -4223,7 +4452,7 @@ export function SubscriptionsScreen() {
                       className="px-2.5 py-1.5 rounded-lg bg-zinc-200/70 dark:bg-[#1C1C1F]"
                     >
                       <Text className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
-                        Tukar
+                        {pick('Change', 'Tukar')}
                       </Text>
                     </Pressable>
                     <Pressable
@@ -4244,19 +4473,19 @@ export function SubscriptionsScreen() {
                 >
                   <Upload size={15} color={colors.iconStrong} />
                   <Text className="text-[14px] font-medium text-zinc-600 dark:text-zinc-300">
-                    Muat Naik Gambar Resit / Bukti
+                    {pick('Upload Image / PDF (Max 3 MB)', 'Muat Naik Gambar / PDF (Maks 3 MB)')}
                   </Text>
                 </Pressable>
               )}
 
-              {/* 7. Sejarah Kemaskini Penambahan / Pengurangan Hutang */}
+              {/* 7. Debt Update History */}
               {editingDebt ? (
                 <View className="mb-5">
                   <View className="flex-row items-center justify-between mb-2">
                     <View className="flex-row items-center gap-1.5">
                       <History size={13} color={colors.icon} />
                       <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                        Sejarah Kemaskini
+                        {pick('Update History', 'Sejarah Kemas Kini')}
                       </Text>
                     </View>
                     <Text
@@ -4270,7 +4499,7 @@ export function SubscriptionsScreen() {
                   {!editingDebt.history || editingDebt.history.length === 0 ? (
                     <View className="bg-zinc-50 dark:bg-[#101012] border border-zinc-200/80 dark:border-[#242428] rounded-xl px-3.5 py-3">
                       <Text className="text-[14px] text-zinc-400 dark:text-zinc-500">
-                        Belum ada sejarah penambahan atau pengurangan hutang.
+                        {pick('No debt update history yet.', 'Belum ada sejarah kemas kini hutang.')}
                       </Text>
                     </View>
                   ) : (
@@ -4324,21 +4553,21 @@ export function SubscriptionsScreen() {
               )}
       </FormModal>
 
-      {/* ================= MODAL TAPIS KATEGORI PERBELANJAAN ================= */}
+      {/* ================= EXPENSE CATEGORY FILTER MODAL ================= */}
       <FormModal
         visible={categoryFilterModalVisible}
-        title="Tapis Kategori"
+        title={pick('Filter Category', 'Tapis Kategori')}
         onClose={() => setCategoryFilterModalVisible(false)}
         fullHeight={false}
       >
         <View className="gap-3">
           <Pressable
             onPress={() => {
-              setSelectedCategoryFilter('Semua');
+              setSelectedCategoryFilter('All');
               setCategoryFilterModalVisible(false);
             }}
             className={`px-3.5 py-3 rounded-xl border flex-row items-center justify-between gap-3 ${
-              selectedCategoryFilter === 'Semua'
+              selectedCategoryFilter === 'All'
                 ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
                 : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200 dark:border-[#242428]'
             }`}
@@ -4347,7 +4576,7 @@ export function SubscriptionsScreen() {
               <Funnel
                 size={15}
                 color={
-                  selectedCategoryFilter === 'Semua'
+                  selectedCategoryFilter === 'All'
                     ? isDark
                       ? '#0A0A0B'
                       : '#FFFFFF'
@@ -4357,26 +4586,26 @@ export function SubscriptionsScreen() {
               />
               <Text
                 className={`text-[15px] font-semibold ${
-                  selectedCategoryFilter === 'Semua'
+                  selectedCategoryFilter === 'All'
                     ? 'text-white dark:text-[#0A0A0B]'
                     : 'text-zinc-900 dark:text-[#F4F4F5]'
                 }`}
               >
-                Semua Kategori
+                {pick('All Categories', 'Semua Kategori')}
               </Text>
             </View>
             <View className="flex-row items-center gap-2 shrink-0">
               <Text
                 style={{ fontVariant: ['tabular-nums'] }}
                 className={`text-[13px] font-medium ${
-                  selectedCategoryFilter === 'Semua'
+                  selectedCategoryFilter === 'All'
                     ? 'text-zinc-300 dark:text-zinc-600'
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
                 {expensesInDateRange.length}
               </Text>
-              {selectedCategoryFilter === 'Semua' ? (
+              {selectedCategoryFilter === 'All' ? (
                 <Check
                   size={15}
                   color={isDark ? '#0A0A0B' : '#FFFFFF'}
@@ -4451,7 +4680,10 @@ export function SubscriptionsScreen() {
           </View>
           ) : (
             <Text className="text-[13.5px] text-zinc-400 dark:text-zinc-500 text-center py-2">
-              Tiada kategori dengan rekod dalam tempoh ini.
+              {pick(
+                'No categories with records in this period.',
+                'Tiada kategori dengan rekod dalam tempoh ini.'
+              )}
             </Text>
           )}
         </View>
@@ -4459,7 +4691,7 @@ export function SubscriptionsScreen() {
 
       <ConfirmDeleteModal
         visible={Boolean(pendingDelete)}
-        title={pendingDelete?.title ?? 'Sahkan Padam'}
+        title={pendingDelete?.title ?? pick('Confirm Delete', 'Sahkan Padam')}
         message={pendingDelete?.message ?? ''}
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => {
@@ -4468,7 +4700,7 @@ export function SubscriptionsScreen() {
         }}
       />
 
-      {/* ================= MODAL 3: PRATONTON GAMBAR RESIT / SLIP ================= */}
+      {/* ================= RECEIPT / SLIP IMAGE PREVIEW MODAL ================= */}
       <Modal
         visible={Boolean(previewReceipt) && openSheetCount === 0}
         transparent
@@ -4505,11 +4737,46 @@ export function SubscriptionsScreen() {
             </View>
 
             {previewReceipt?.uri ? (
-              <Image
-                source={{ uri: previewReceipt.uri }}
-                style={{ width: '100%', height: 380, borderRadius: 10 }}
-                resizeMode="contain"
-              />
+              isPdfAttachment(previewReceipt.uri, previewReceipt.title) ? (
+                <View className="items-center">
+                  {Platform.OS === 'web' ? (
+                    <View className="w-full h-[380px] rounded-xl overflow-hidden border border-zinc-200 dark:border-[#242428] bg-zinc-100 dark:bg-[#101012] mb-3">
+                      <iframe
+                        src={previewReceipt.uri}
+                        title={previewReceipt.title}
+                        style={{ width: '100%', height: '100%', border: 'none' }}
+                      />
+                    </View>
+                  ) : (
+                    <View className="w-full py-10 px-4 rounded-xl border border-zinc-200 dark:border-[#242428] bg-zinc-50 dark:bg-[#101012] items-center justify-center mb-3">
+                      <FileText size={40} color={colors.danger} />
+                      <Text className="text-[15px] font-medium text-zinc-800 dark:text-zinc-200 mt-2.5 text-center">
+                        {pick('PDF Document', 'Dokumen PDF')}
+                      </Text>
+                    </View>
+                  )}
+                  <Pressable
+                    onPress={() => {
+                      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                        window.open(previewReceipt.uri, '_blank');
+                      } else {
+                        void Linking.openURL(previewReceipt.uri);
+                      }
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 dark:bg-[#F4F4F5] items-center justify-center"
+                  >
+                    <Text className="text-[14px] font-semibold text-white dark:text-[#0A0A0B]">
+                      {pick('Open PDF', 'Buka PDF')}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <Image
+                  source={{ uri: previewReceipt.uri }}
+                  style={{ width: '100%', height: 380, borderRadius: 10 }}
+                  resizeMode="contain"
+                />
+              )
             ) : null}
           </Pressable>
         </Pressable>

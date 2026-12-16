@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import { FormModal } from './FormModal';
 import { formatDisplayDate } from '../utils/formatters';
@@ -7,21 +7,35 @@ import { getLocalDateString } from '../utils/id';
 import { useThemeColors } from '../theme/useTheme';
 
 const MONTH_NAMES = [
-  'Januari',
-  'Februari',
-  'Mac',
+  'January',
+  'February',
+  'March',
   'April',
-  'Mei',
-  'Jun',
-  'Julai',
-  'Ogos',
+  'May',
+  'June',
+  'July',
+  'August',
   'September',
-  'Oktober',
+  'October',
   'November',
-  'Disember',
+  'December',
 ];
 
-const WEEKDAY_HEADERS = ['Isn', 'Sel', 'Rab', 'Kha', 'Jum', 'Sab', 'Aha'];
+const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const SHORT_MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 interface DatePickerFieldProps {
   /** ISO date string YYYY-MM-DD, or empty/null when unselected in filter mode */
@@ -69,16 +83,29 @@ export function DatePickerField({
 }: DatePickerFieldProps) {
   const { colors } = useThemeColors();
   const [open, setOpen] = useState(false);
+  const [showMonthYearPicker, setShowMonthYearPicker] = useState(false);
   const parsed = parseIsoParts(value);
   const [viewYear, setViewYear] = useState(parsed.year);
   const [viewMonth, setViewMonth] = useState(parsed.month);
 
   const todayIso = getLocalDateString();
 
+  const yearOptions = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    const minYear = Math.min(currentYear - 35, viewYear - 10);
+    const maxYear = Math.max(currentYear + 35, viewYear + 10);
+    const years: number[] = [];
+    for (let y = minYear; y <= maxYear; y++) {
+      years.push(y);
+    }
+    return years;
+  }, [viewYear]);
+
   const handleOpen = () => {
     const current = parseIsoParts(value);
     setViewYear(current.year);
     setViewMonth(current.month);
+    setShowMonthYearPicker(false);
     setOpen(true);
   };
 
@@ -141,7 +168,10 @@ export function DatePickerField({
   return (
     <View>
       {label ? (
-        <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+        <Text
+          numberOfLines={1}
+          className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5"
+        >
           {label}
         </Text>
       ) : null}
@@ -155,12 +185,13 @@ export function DatePickerField({
       >
         <Pressable
           onPress={handleOpen}
-          className="flex-row items-center gap-2 flex-1"
+          className="flex-row items-center gap-2 flex-1 min-w-0"
         >
           <Calendar size={compact ? 13 : 15} color={colors.icon} strokeWidth={1.8} />
           <Text
+            numberOfLines={1}
             style={{ fontVariant: ['tabular-nums'] }}
-            className={`${compact ? 'text-[14px]' : 'text-[15px]'} ${
+            className={`flex-1 ${compact ? 'text-[14px]' : 'text-[15px]'} ${
               hasValue
                 ? 'text-zinc-900 dark:text-[#F4F4F5]'
                 : 'text-zinc-400 dark:text-zinc-500'
@@ -183,33 +214,135 @@ export function DatePickerField({
 
       <FormModal
         visible={open}
-        title="Pilih Tarikh"
+        title="Select Date"
         onClose={() => setOpen(false)}
         fullHeight={false}
         scrollable={false}
       >
 
-            {/* Month Navigation */}
+            {/* Month / Year Navigation */}
             <View className="flex-row items-center justify-between mb-3">
               <Pressable
-                onPress={goPrevMonth}
+                onPress={() => {
+                  if (showMonthYearPicker) {
+                    setViewYear((y) => y - 1);
+                  } else {
+                    goPrevMonth();
+                  }
+                }}
                 className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A30] items-center justify-center"
               >
                 <ChevronLeft size={16} color={colors.iconStrong} />
               </Pressable>
 
-              <Text className="text-[15.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5]">
-                {MONTH_NAMES[viewMonth]} {viewYear}
-              </Text>
+              <Pressable
+                onPress={() => setShowMonthYearPicker((prev) => !prev)}
+                className="px-3 py-1.5 rounded-lg bg-zinc-100/80 dark:bg-[#1C1C1F] border border-zinc-200/70 dark:border-[#2A2A30]"
+              >
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className="text-[15.5px] font-semibold text-zinc-900 dark:text-[#F4F4F5]"
+                >
+                  {MONTH_NAMES[viewMonth]} {viewYear}
+                </Text>
+              </Pressable>
 
               <Pressable
-                onPress={goNextMonth}
+                onPress={() => {
+                  if (showMonthYearPicker) {
+                    setViewYear((y) => y + 1);
+                  } else {
+                    goNextMonth();
+                  }
+                }}
                 className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-[#1C1C1F] border border-zinc-200/80 dark:border-[#2A2A30] items-center justify-center"
               >
                 <ChevronRight size={16} color={colors.iconStrong} />
               </Pressable>
             </View>
 
+            {showMonthYearPicker ? (
+              <View className="gap-3">
+                {/* Year Grid (Scrollable for distant years) */}
+                <View>
+                  <Text className="text-[12.5px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                    Year
+                  </Text>
+                  <ScrollView
+                    className="max-h-[132px] rounded-xl border border-zinc-200/80 dark:border-[#242428] bg-zinc-50/70 dark:bg-[#101012] p-1.5"
+                    showsVerticalScrollIndicator
+                    nestedScrollEnabled
+                  >
+                    <View className="flex-row flex-wrap gap-1.5">
+                      {yearOptions.map((y) => {
+                        const selected = y === viewYear;
+                        return (
+                          <Pressable
+                            key={y}
+                            onPress={() => setViewYear(y)}
+                            style={{ width: '23.5%' }}
+                            className={`py-2 rounded-lg items-center justify-center border ${
+                              selected
+                                ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                                : 'bg-white dark:bg-[#18181C] border-zinc-200/70 dark:border-[#2A2A30]'
+                            }`}
+                          >
+                            <Text
+                              style={{ fontVariant: ['tabular-nums'] }}
+                              className={`text-[13.5px] font-semibold ${
+                                selected
+                                  ? 'text-white dark:text-[#0A0A0B]'
+                                  : 'text-zinc-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              {y}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </ScrollView>
+                </View>
+
+                {/* Month Grid */}
+                <View>
+                  <Text className="text-[12.5px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+                    Month
+                  </Text>
+                  <View className="flex-row flex-wrap gap-1.5">
+                    {SHORT_MONTH_NAMES.map((mName, mIdx) => {
+                      const selected = mIdx === viewMonth;
+                      return (
+                        <Pressable
+                          key={mName}
+                          onPress={() => {
+                            setViewMonth(mIdx);
+                            setShowMonthYearPicker(false);
+                          }}
+                          style={{ width: '23.5%' }}
+                          className={`py-2 rounded-lg items-center justify-center border ${
+                            selected
+                              ? 'bg-zinc-900 dark:bg-[#F4F4F5] border-zinc-900 dark:border-[#F4F4F5]'
+                              : 'bg-zinc-50 dark:bg-[#101012] border-zinc-200/80 dark:border-[#242428]'
+                          }`}
+                        >
+                          <Text
+                            className={`text-[13.5px] font-semibold ${
+                              selected
+                                ? 'text-white dark:text-[#0A0A0B]'
+                                : 'text-zinc-700 dark:text-zinc-300'
+                            }`}
+                          >
+                            {mName}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              </View>
+            ) : (
+              <>
             {/* Weekday Header */}
             <View className="flex-row mb-1.5">
               {WEEKDAY_HEADERS.map((wd) => (
@@ -268,6 +401,8 @@ export function DatePickerField({
                 </View>
               ))}
             </View>
+              </>
+            )}
 
             {/* Footer */}
             <View className="flex-row items-center justify-between mt-3 pt-3 border-t border-zinc-200/80 dark:border-[#242428]">
@@ -279,7 +414,7 @@ export function DatePickerField({
                   style={{ fontVariant: ['tabular-nums'] }}
                   className="text-[14px] font-medium text-zinc-800 dark:text-zinc-200"
                 >
-                  Hari Ini ({formatDisplayDate(todayIso)})
+                  Today ({formatDisplayDate(todayIso)})
                 </Text>
               </Pressable>
 
@@ -293,7 +428,7 @@ export function DatePickerField({
                     className="px-2.5 py-1.5 rounded-lg bg-red-500/10"
                   >
                     <Text className="text-[14px] font-medium text-red-600 dark:text-red-400">
-                      {clearLabel ?? (compact ? 'Semua Tarikh' : 'Kosongkan')}
+                      {clearLabel ?? (compact ? 'All Dates' : 'Clear')}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -303,7 +438,7 @@ export function DatePickerField({
                   className="px-2.5 py-1.5 rounded-lg"
                 >
                   <Text className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-                    Tutup
+                    Close
                   </Text>
                 </Pressable>
               </View>

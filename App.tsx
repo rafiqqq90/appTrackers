@@ -3,19 +3,20 @@ import React, { useEffect, useRef } from 'react';
 import { ActivityIndicator, Animated, View } from 'react-native';
 import {
   DarkTheme,
-  DefaultTheme,
   NavigationContainer,
   type Theme,
 } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Pacifico_400Regular, useFonts } from '@expo-google-fonts/pacifico';
+import { initializeLanguage } from './src/i18n/useLanguage';
 import { RootTabs } from './src/navigation/RootTabs';
 import { useAppStore } from './src/store/useAppStore';
 import { useModalBackdropStore } from './src/theme/useModalBackdrop';
 import { initializeTheme, useThemeColors } from './src/theme/useTheme';
 
 initializeTheme();
+initializeLanguage();
 
 export default function App() {
   useFonts({ Pacifico_400Regular });
@@ -24,7 +25,7 @@ export default function App() {
   const startNetworkListener = useAppStore((s) => s.startNetworkListener);
   const initCloudAuth = useAppStore((s) => s.initCloudAuth);
   const modalOpenCount = useModalBackdropStore((s) => s.openCount);
-  const { isDark, colors } = useThemeColors();
+  const { colors } = useThemeColors();
 
   // Threads / iOS style Background Scale-Down animation when any Bottom Sheet is open
   const bgScale = useRef(new Animated.Value(1)).current;
@@ -57,6 +58,7 @@ export default function App() {
   }, [hasOpenSheet, bgScale, bgTranslateY, bgOpacity]);
 
   useEffect(() => {
+    initializeTheme();
     bootstrap();
     const unsubscribeNet = startNetworkListener();
     const unsubscribeCloud = initCloudAuth();
@@ -66,11 +68,10 @@ export default function App() {
     };
   }, [bootstrap, startNetworkListener, initCloudAuth]);
 
-  const baseTheme = isDark ? DarkTheme : DefaultTheme;
   const navigationTheme: Theme = {
-    ...baseTheme,
+    ...DarkTheme,
     colors: {
-      ...baseTheme.colors,
+      ...DarkTheme.colors,
       primary: colors.accent,
       background: colors.background,
       card: colors.card,
@@ -81,7 +82,7 @@ export default function App() {
 
   if (!isReady) {
     return (
-      <View className="flex-1 items-center justify-center bg-[#F7F7F8] dark:bg-[#0A0A0B]">
+      <View className="flex-1 items-center justify-center bg-[#0A0A0B]">
         <ActivityIndicator size="small" color={colors.accent} />
       </View>
     );
@@ -100,7 +101,7 @@ export default function App() {
           }}
         >
           <NavigationContainer theme={navigationTheme}>
-            <StatusBar style={isDark ? 'light' : 'dark'} />
+            <StatusBar style="light" />
             <RootTabs />
           </NavigationContainer>
         </Animated.View>
